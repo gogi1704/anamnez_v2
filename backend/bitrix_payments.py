@@ -62,6 +62,7 @@ def build_payload(order: dict, payment: dict, profile: dict) -> dict:
         "payment_method": str(
             payment_method.get("title") or payment_method.get("type") or ""
         )[:100],
+        "rop_link": bool(order.get("rop_link")),
         "test": bool(payment.get("test")),
         "items": [
             {

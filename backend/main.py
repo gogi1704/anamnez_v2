@@ -3828,6 +3828,9 @@ small{{display:block;color:#82918c;text-align:center;margin-top:18px}}
 
     def _ensure_user_context(self) -> None:
         query = parse_qs(urlparse(self.path).query)
+        rop_link = str(query.get("rop", [""])[0]).strip().lower() in {
+            "1", "true", "yes", "rop",
+        }
         from_manager = (
             query.get("from_manager", [""])[0]
             or query.get("splitter_source", [""])[0]
@@ -3843,6 +3846,8 @@ small{{display:block;color:#82918c;text-align:center;margin-top:18px}}
             self._identity_cookie_required = False
             self._authenticated_session = True
             db.set_current_chel_id(session_chel_id)
+            if rop_link:
+                db.mark_user_rop_link(session_chel_id)
             return
         self._authenticated_session = False
         candidate = cookie.get("chel_id").value if cookie.get("chel_id") else ""
@@ -3852,6 +3857,8 @@ small{{display:block;color:#82918c;text-align:center;margin-top:18px}}
         else:
             self._identity_cookie_required = False
         db.ensure_user(candidate, pending=True, from_manager=from_manager)
+        if rop_link:
+            db.mark_user_rop_link(candidate)
         db.set_current_chel_id(candidate)
 
     def _send_session_cookie(self, session_value: str) -> None:

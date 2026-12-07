@@ -868,9 +868,25 @@ function renderSalesDynamics(data = {}) {
     return `<div class="sales-dynamics-bucket"><div class="sales-dynamics-bars">${bars}</div><small>${escapeHtml(salesDynamicsBucketLabel(item.key,granularity))}</small></div>`;
   }).join('');
   const summary = data.summary || {};
+  const paymentCountLabel = value => {
+    const count = Number(value || 0);
+    const mod100 = count % 100;
+    const mod10 = count % 10;
+    const noun = mod100 >= 11 && mod100 <= 14
+      ? 'оплат'
+      : mod10 === 1 ? 'оплата' : mod10 >= 2 && mod10 <= 4 ? 'оплаты' : 'оплат';
+    return `${count.toLocaleString('ru-RU')} ${noun}`;
+  };
+  const paymentRevenueLabel = value => `${(Number(value || 0) / 100).toLocaleString('ru-RU',{maximumFractionDigits:2})} ₽`;
+  $('#salesDynamicsOnlineCount').textContent = paymentCountLabel(summary.online_sales);
+  $('#salesDynamicsOnlineRevenue').textContent = paymentRevenueLabel(summary.online_revenue_kopecks);
+  $('#salesDynamicsRopCount').textContent = paymentCountLabel(summary.rop_online_sales);
+  $('#salesDynamicsRopRevenue').textContent = paymentRevenueLabel(summary.rop_online_revenue_kopecks);
+  $('#salesDynamicsRopUsers').textContent = Number(summary.rop_users_total || 0).toLocaleString('ru-RU');
   $('#salesDynamicsNote').textContent = [
     `Выбрали чекапы: ${Number(summary.checkup_selections || 0).toLocaleString('ru-RU')}`,
     `онлайн-продажи: ${Number(summary.online_sales || 0).toLocaleString('ru-RU')}`,
+    `из них по ссылке РОПа: ${Number(summary.rop_online_sales || 0).toLocaleString('ru-RU')}`,
     `подтверждённые офлайн-продажи (получили результаты): ${Number(summary.offline_sales || 0).toLocaleString('ru-RU')}`,
   ].join(' · ');
 }

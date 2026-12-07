@@ -2950,6 +2950,76 @@ class OrchestratorTests(unittest.TestCase):
             db.ensure_user("chel_test_default")
             db.set_current_chel_id("chel_test_default")
 
+    def test_rop_link_marks_existing_manager_user_and_open_orders(self):
+        chel_id = "chel_rop_existing_manager"
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            db.ensure_user(chel_id, pending=True, from_manager="manager_4")
+            with db.connection() as conn:
+                conn.execute(
+                    """INSERT INTO payment_orders
+                       (id,chel_id,idempotence_key,selection_fingerprint,status,
+                        amount_kopecks,items,created_at,updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        "rop-open-order", chel_id, "rop-open-key", "rop-open-fp",
+                        "pending", 90000, "[]", now, now,
+                    ),
+                )
+                conn.commit()
+
+            marked = db.mark_user_rop_link(chel_id)
+            self.assertTrue(marked["rop_link_at"])
+            self.assertEqual(marked["from_manager"], "manager_4")
+            with db.connection() as conn:
+                order = conn.execute(
+                    "SELECT rop_link FROM payment_orders WHERE id='rop-open-order'"
+                ).fetchone()
+            self.assertEqual(order["rop_link"], 1)
+
+            db.set_current_chel_id(chel_id)
+            db.save_onboarding(status="payment", selected_tests=["lipids"])
+            new_order = db.create_payment_order()
+            private = db.payment_order_private(new_order["id"])
+            self.assertEqual(private["rop_link"], 1)
+        finally:
+            with db.connection() as conn:
+                conn.execute("DELETE FROM payment_orders WHERE chel_id=?", (chel_id,))
+                conn.execute("DELETE FROM onboarding_state WHERE chel_id=?", (chel_id,))
+                conn.execute("DELETE FROM users WHERE chel_id=?", (chel_id,))
+                conn.commit()
+            db.ensure_user("chel_test_default")
+            db.set_current_chel_id("chel_test_default")
+
+        main_source = (
+            Path(__file__).resolve().parents[1] / "backend" / "main.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('query.get("rop", [""])[0]', main_source)
+        self.assertIn("db.mark_user_rop_link(session_chel_id)", main_source)
+
+    def test_rop_link_mark_survives_messenger_identity_merge(self):
+        source_id = "chel_rop_anonymous_source"
+        target_id = "chel_rop_existing_account"
+        try:
+            db.ensure_user(source_id, pending=True)
+            db.ensure_user(target_id, pending=True, from_manager="manager_7")
+            db.mark_user_rop_link(source_id)
+            with db._write_lock, db.connection() as conn:
+                db._move_link_attribution(conn, source_id, target_id)
+                conn.commit()
+                target = conn.execute(
+                    "SELECT from_manager,rop_link_at FROM users WHERE chel_id=?",
+                    (target_id,),
+                ).fetchone()
+            self.assertEqual(target["from_manager"], "manager_7")
+            self.assertTrue(target["rop_link_at"])
+        finally:
+            with db.connection() as conn:
+                conn.execute(
+                    "DELETE FROM users WHERE chel_id IN (?,?)", (source_id, target_id),
+                )
+                conn.commit()
+
     def test_manager_first_arrivals_require_page_open_but_not_registration(self):
         pending_id = "chel_manager_arrival_pending"
         registered_id = "chel_manager_arrival_registered"
@@ -6898,6 +6968,7 @@ class OrchestratorTests(unittest.TestCase):
     def test_bitrix_payment_payload_contains_order_profile_and_provider_data(self):
         order = {
             "id": "ord_123", "amount_kopecks": 1500000, "currency": "RUB",
+            "rop_link": 1,
             "items": [{"id": "checkup", "name": "Чекап", "price": 15000}],
         }
         payment = {
@@ -6925,6 +6996,7 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(payload["organization_name"], "ООО Пример")
         self.assertEqual(payload["brigade"], "Бригада 7")
         self.assertEqual(payload["examination_date"], "2026-09-15")
+        self.assertTrue(payload["rop_link"])
         self.assertEqual(payload["items"], [
             {"name": "Дефолтное название чекапа", "amount_kopecks": 1500000},
         ])
@@ -7133,6 +7205,7 @@ class OrchestratorTests(unittest.TestCase):
                 online_user, offline_user, unconfirmed_offline_user, results_only_user,
             ):
                 db.ensure_user(chel_id)
+            db.mark_user_rop_link(online_user)
             with db.connection() as connection:
                 connection.executemany(
                     """INSERT INTO onboarding_state
@@ -7159,10 +7232,10 @@ class OrchestratorTests(unittest.TestCase):
                 connection.execute(
                     """INSERT INTO payment_orders
                        (id,chel_id,idempotence_key,selection_fingerprint,status,
-                        amount_kopecks,items,paid,test,created_at,updated_at,paid_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        amount_kopecks,items,paid,test,rop_link,created_at,updated_at,paid_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     ("sales-dynamics-order", online_user, "sales-dynamics-key", "fp",
-                     "succeeded", 135000, "[]", 1, 0, now, now, now),
+                     "succeeded", 135000, "[]", 1, 0, 1, now, now, now),
                 )
                 connection.commit()
 
@@ -7173,6 +7246,22 @@ class OrchestratorTests(unittest.TestCase):
             )
             self.assertEqual(
                 report["summary"]["online_sales"] - baseline["online_sales"], 1
+            )
+            self.assertEqual(
+                report["summary"]["online_revenue_kopecks"]
+                - baseline["online_revenue_kopecks"], 135000
+            )
+            self.assertEqual(
+                report["summary"]["rop_online_sales"]
+                - baseline["rop_online_sales"], 1
+            )
+            self.assertEqual(
+                report["summary"]["rop_online_revenue_kopecks"]
+                - baseline["rop_online_revenue_kopecks"], 135000
+            )
+            self.assertEqual(
+                report["summary"]["rop_users_total"]
+                - baseline["rop_users_total"], 1
             )
             self.assertEqual(
                 report["summary"]["offline_sales"] - baseline["offline_sales"], 2
@@ -7206,7 +7295,15 @@ class OrchestratorTests(unittest.TestCase):
         )
         self.assertIn('id="salesDynamicsGranularity"', dashboard)
         self.assertIn('id="salesDynamicsChart"', dashboard)
+        self.assertIn('id="salesDynamicsOnlineCount"', dashboard)
+        self.assertIn('id="salesDynamicsOnlineRevenue"', dashboard)
+        self.assertIn('id="salesDynamicsRopCount"', dashboard)
+        self.assertIn('id="salesDynamicsRopRevenue"', dashboard)
+        self.assertIn('id="salesDynamicsRopUsers"', dashboard)
         self.assertIn("function renderSalesDynamics", script)
+        self.assertIn("summary.rop_online_sales", script)
+        self.assertIn("summary.rop_online_revenue_kopecks", script)
+        self.assertIn("summary.rop_users_total", script)
         self.assertIn("/api/admin/sales-dynamics", script)
         self.assertIn(".sales-dynamics-bars", styles)
         self.assertIn('path == "/api/admin/sales-dynamics"', main)

@@ -1588,6 +1588,32 @@ def ensure_user(
     return dict(row)
 
 
+def mark_user_rop_link(chel_id: str) -> dict:
+    """Permanently mark РОП traffic without changing manager attribution."""
+    now = utc_now()
+    with _write_lock, connection() as conn:
+        conn.execute(
+            """UPDATE users
+               SET rop_link_at=COALESCE(rop_link_at, ?), last_seen_at=?
+               WHERE chel_id=?""",
+            (now, now, chel_id),
+        )
+        # If checkout was opened before the marked link, preserve the new
+        # attribution on every order that can still be paid.
+        conn.execute(
+            """UPDATE payment_orders
+               SET rop_link=1, updated_at=?
+               WHERE chel_id=? AND paid=0
+                 AND status IN ('creating','pending','abandoned')""",
+            (now, chel_id),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM users WHERE chel_id=?", (chel_id,)).fetchone()
+    if not row:
+        raise ValueError("Пользователь не найден")
+    return dict(row)
+
+
 def touch_user_activity(chel_id: str | None = None) -> None:
     """Record activity without turning frequent chat polling into constant writes."""
     candidate = str(chel_id or current_chel_id()).strip()
@@ -2383,6 +2409,9 @@ def admin_sales_dynamics(granularity: str = "day") -> dict:
             "started_at": start.astimezone(timezone.utc).isoformat(),
             "checkup_selections": 0,
             "online_sales": 0,
+            "online_revenue_kopecks": 0,
+            "rop_online_sales": 0,
+            "rop_online_revenue_kopecks": 0,
             "offline_sales": 0,
         }
         for start in starts
@@ -2408,12 +2437,17 @@ def admin_sales_dynamics(granularity: str = "day") -> dict:
             (cutoff,),
         ).fetchall()
         online_rows = conn.execute(
-            """SELECT id,chel_id,paid_at
+            """SELECT id,chel_id,paid_at,rop_link,amount_kopecks
                FROM payment_orders
                WHERE paid=1 AND test=0 AND order_type='examinations'
                  AND paid_at>=? AND IS_STATS_USER(chel_id)=1""",
             (cutoff,),
         ).fetchall()
+        rop_users_total = int(conn.execute(
+            """SELECT COUNT(*) FROM users
+               WHERE rop_link_at IS NOT NULL
+                 AND IS_STATS_USER(chel_id)=1"""
+        ).fetchone()[0])
 
     def local_datetime(value: str) -> datetime | None:
         try:
@@ -2442,6 +2476,12 @@ def admin_sales_dynamics(granularity: str = "day") -> dict:
         item = buckets.get(bucket_key(occurred_at)) if occurred_at else None
         if item:
             item["online_sales"] += 1
+            item["online_revenue_kopecks"] += int(row["amount_kopecks"] or 0)
+            if bool(row["rop_link"]):
+                item["rop_online_sales"] += 1
+                item["rop_online_revenue_kopecks"] += int(
+                    row["amount_kopecks"] or 0
+                )
 
     items = list(buckets.values())
     return {
@@ -2450,6 +2490,14 @@ def admin_sales_dynamics(granularity: str = "day") -> dict:
         "summary": {
             "checkup_selections": sum(item["checkup_selections"] for item in items),
             "online_sales": sum(item["online_sales"] for item in items),
+            "online_revenue_kopecks": sum(
+                item["online_revenue_kopecks"] for item in items
+            ),
+            "rop_online_sales": sum(item["rop_online_sales"] for item in items),
+            "rop_online_revenue_kopecks": sum(
+                item["rop_online_revenue_kopecks"] for item in items
+            ),
+            "rop_users_total": rop_users_total,
             "offline_sales": sum(item["offline_sales"] for item in items),
         },
         "generated_at": utc_now(),
@@ -2871,6 +2919,21 @@ def _move_link_attribution(
     conn: sqlite3.Connection, source_chel_id: str, target_chel_id: str,
 ) -> None:
     """Move QR-link attribution from a temporary browser user to its account."""
+    conn.execute(
+        """UPDATE users SET rop_link_at=COALESCE(rop_link_at,(
+             SELECT rop_link_at FROM users WHERE chel_id=?
+           )) WHERE chel_id=?""",
+        (source_chel_id, target_chel_id),
+    )
+    conn.execute(
+        """UPDATE payment_orders SET rop_link=1
+           WHERE chel_id=? AND paid=0
+             AND status IN ('creating','pending','abandoned')
+             AND EXISTS(
+               SELECT 1 FROM users WHERE chel_id=? AND rop_link_at IS NOT NULL
+             )""",
+        (target_chel_id, target_chel_id),
+    )
     conn.execute(
         """INSERT INTO ikp_access_users
            (link_id,chel_id,first_seen_at,last_seen_at,visit_count)
@@ -5132,7 +5195,15 @@ def _public_payment_order(row) -> dict | None:
     result.pop("provider_payment_id", None)
     result.pop("hidden_at", None)
     result.pop("fulfillment_at", None)
+    result.pop("rop_link", None)
     return result
+
+
+def _payment_order_rop_link(conn: sqlite3.Connection, chel_id: str) -> int:
+    row = conn.execute(
+        "SELECT rop_link_at FROM users WHERE chel_id=?", (chel_id,),
+    ).fetchone()
+    return int(bool(row and row["rop_link_at"]))
 
 
 def create_payment_order() -> dict:
@@ -5175,11 +5246,12 @@ def create_payment_order() -> dict:
         order_id = f"ord_{uuid.uuid4().hex}"
         conn.execute(
             """INSERT INTO payment_orders
-            (id, chel_id, idempotence_key, selection_fingerprint, status,
+            (id, chel_id, idempotence_key, selection_fingerprint, status, rop_link,
              amount_kopecks, items, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'creating', ?, ?, ?, ?)""",
+            VALUES (?, ?, ?, ?, 'creating', ?, ?, ?, ?, ?)""",
             (
                 order_id, chel_id, str(uuid.uuid4()), fingerprint,
+                _payment_order_rop_link(conn, chel_id),
                 amount_kopecks, canonical, now, now,
             ),
         )
@@ -5231,11 +5303,12 @@ def create_consultation_payment_order(conversation_id: str, consultation_topic: 
         conn.execute(
             """INSERT INTO payment_orders
             (id, chel_id, idempotence_key, selection_fingerprint, order_type,
-             target_conversation_id, status, amount_kopecks, items, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'consultation', ?, 'creating', ?, ?, ?, ?)""",
+             rop_link, target_conversation_id, status, amount_kopecks, items, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'consultation', ?, ?, 'creating', ?, ?, ?, ?)""",
             (
                 order_id, chel_id, str(uuid.uuid4()), fingerprint,
-                conversation_id, CONSULTATION_PRICE_RUB * 100, canonical, now, now,
+                _payment_order_rop_link(conn, chel_id), conversation_id,
+                CONSULTATION_PRICE_RUB * 100, canonical, now, now,
             ),
         )
         conn.commit()
@@ -5349,11 +5422,12 @@ def create_psychology_session_payment_order(
         conn.execute(
             """INSERT INTO payment_orders
             (id, chel_id, idempotence_key, selection_fingerprint, order_type,
-             target_conversation_id, status, amount_kopecks, items, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'psychology_session', ?, 'creating', ?, ?, ?, ?)""",
+             rop_link, target_conversation_id, status, amount_kopecks, items, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'psychology_session', ?, ?, 'creating', ?, ?, ?, ?)""",
             (
                 order_id, chel_id, str(uuid.uuid4()), fingerprint,
-                conversation_id, package["total_price"] * 100, canonical, now, now,
+                _payment_order_rop_link(conn, chel_id), conversation_id,
+                package["total_price"] * 100, canonical, now, now,
             ),
         )
         conn.commit()
@@ -7288,6 +7362,7 @@ def init_db() -> None:
                 registered_at TEXT,
                 registration_method TEXT,
                 from_manager TEXT NOT NULL DEFAULT '',
+                rop_link_at TEXT,
                 result_entry_at TEXT,
                 result_consultation_offered_at TEXT,
                 result_consultation_offer_opt_out_at TEXT
@@ -7908,6 +7983,7 @@ def init_db() -> None:
                 selection_fingerprint TEXT NOT NULL,
                 order_type TEXT NOT NULL DEFAULT 'examinations',
                 target_conversation_id TEXT NOT NULL DEFAULT '',
+                rop_link INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'creating',
                 amount_kopecks INTEGER NOT NULL,
                 currency TEXT NOT NULL DEFAULT 'RUB',
@@ -8405,6 +8481,8 @@ def init_db() -> None:
             registration_columns_added = True
         if "from_manager" not in users_columns:
             conn.execute("ALTER TABLE users ADD COLUMN from_manager TEXT NOT NULL DEFAULT ''")
+        if "rop_link_at" not in users_columns:
+            conn.execute("ALTER TABLE users ADD COLUMN rop_link_at TEXT")
         if "result_entry_at" not in users_columns:
             conn.execute("ALTER TABLE users ADD COLUMN result_entry_at TEXT")
         if "result_consultation_offered_at" not in users_columns:
@@ -8838,6 +8916,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE payment_orders ADD COLUMN target_conversation_id TEXT NOT NULL DEFAULT ''")
         if "fulfillment_at" not in payment_columns:
             conn.execute("ALTER TABLE payment_orders ADD COLUMN fulfillment_at TEXT")
+        if "rop_link" not in payment_columns:
+            conn.execute("ALTER TABLE payment_orders ADD COLUMN rop_link INTEGER NOT NULL DEFAULT 0")
 
         conn.execute("CREATE INDEX IF NOT EXISTS idx_conversations_chel_id ON conversations(chel_id, updated_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_registered_at ON users(registered_at)")

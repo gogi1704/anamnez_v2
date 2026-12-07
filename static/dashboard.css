@@ -674,6 +674,12 @@ tbody tr:hover { background:#f8fbf9; }
 .sales-dynamics-bars b { position:absolute; right:50%; bottom:calc(100% + 4px); color:#52675e; font-size:8px; font-style:normal; transform:translateX(50%); }
 .sales-dynamics-bucket small { color:var(--muted); font-size:8px; white-space:nowrap; }
 .sales-dynamics-note { margin:14px 0 0; color:var(--muted); font-size:10px; line-height:1.5; }
+.sales-dynamics-online-summary { display:grid; grid-template-columns:repeat(3,minmax(0,240px)); gap:12px; margin-top:18px; }
+.sales-dynamics-online-summary > div { display:grid; gap:4px; padding:16px 18px; border:1px solid var(--line); border-radius:14px; background:#f7fbf8; }
+.sales-dynamics-online-summary span { color:#52675e; font-size:11px; font-weight:800; text-transform:uppercase; }
+.sales-dynamics-online-summary strong { color:#12684f; font-size:28px; line-height:1; }
+.sales-dynamics-online-summary em { color:var(--ink); font-size:19px; font-style:normal; font-weight:800; }
+.sales-dynamics-online-summary small { color:var(--muted); font-size:10px; }
 .schedule-revenue-heading .panel-heading p:last-child { max-width:900px; margin:7px 0 0; color:var(--muted); font-size:12px; line-height:1.55; }
 .schedule-revenue-controls { display:grid; grid-template-columns:minmax(260px,440px) auto; align-items:end; gap:12px; margin-top:18px; }
 .schedule-revenue-controls select { width:100%; height:48px; padding:0 13px; border:1px solid #c9dbd1; border-radius:12px; color:var(--ink); background:#fff; font:inherit; }
@@ -691,7 +697,7 @@ tbody tr:hover { background:#f8fbf9; }
 .schedule-revenue-formula > p { margin:16px 0 0; padding:13px 15px; border-radius:12px; color:#587067; background:#f1f7f4; font-size:10px; line-height:1.55; }
 .schedule-revenue-admin td strong { color:var(--green-dark); }
 @media(max-width:1200px){.schedule-revenue-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:700px){.schedule-revenue-controls,.schedule-revenue-summary,.schedule-revenue-group-cards{grid-template-columns:1fr}.schedule-revenue-controls button{width:100%}.schedule-revenue-summary article,.schedule-revenue-group-cards article{min-height:0}.sales-dynamics-heading{display:grid;gap:14px}.sales-dynamics-heading label{width:100%;flex:auto}.sales-dynamics-chart{height:250px}.sales-dynamics-bars{height:190px}}
+@media(max-width:700px){.schedule-revenue-controls,.schedule-revenue-summary,.schedule-revenue-group-cards,.sales-dynamics-online-summary{grid-template-columns:1fr}.schedule-revenue-controls button{width:100%}.schedule-revenue-summary article,.schedule-revenue-group-cards article{min-height:0}.sales-dynamics-heading{display:grid;gap:14px}.sales-dynamics-heading label{width:100%;flex:auto}.sales-dynamics-chart{height:250px}.sales-dynamics-bars{height:190px}}
 
 .content-texts-admin { display:grid; gap:18px; }
 .retention-admin { display:grid; gap:18px; }

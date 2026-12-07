@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/dashboard.css?v=20261122-consultation-broadcast-v26">
+  <link rel="stylesheet" href="/static/dashboard.css?v=20261207-rop-users-v28">
 </head>
 <body>
   <main class="dashboard-shell">
@@ -215,6 +215,11 @@
             <span class="selections">Выбрали чекапы</span>
           </div>
           <div class="sales-dynamics-chart" id="salesDynamicsChart" aria-label="График динамики продаж"></div>
+          <div class="sales-dynamics-online-summary" id="salesDynamicsOnlineSummary">
+            <div><span>Онлайн-оплаты</span><strong id="salesDynamicsOnlineCount">0 оплат</strong><em id="salesDynamicsOnlineRevenue">0 ₽</em><small>успешные оплаты за период</small></div>
+            <div><span>По ссылке РОПа</span><strong id="salesDynamicsRopCount">0 оплат</strong><em id="salesDynamicsRopRevenue">0 ₽</em><small>успешные онлайн-оплаты за период</small></div>
+            <div><span>Пользователи с меткой РОПа</span><strong id="salesDynamicsRopUsers">0</strong><small>уникальные пользователи за всё время</small></div>
+          </div>
           <p class="sales-dynamics-note" id="salesDynamicsNote"></p>
         </article>
 
@@ -947,6 +952,6 @@
       </div>
     </section>
   </div>
-  <script src="/static/dashboard.js?v=20261122-consultation-prepay-v30" defer></script>
+  <script src="/static/dashboard.js?v=20261207-rop-users-v33" defer></script>
 </body>
 </html>
