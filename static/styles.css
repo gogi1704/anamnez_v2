@@ -955,7 +955,7 @@ article.capability-card strong { font-weight:650; }
 }
 
 /* Direction chooser for users who arrived without a campaign link. */
-.entry-direction-screen { min-height:100dvh; padding:clamp(18px,4vw,54px); background:radial-gradient(circle at 20% 8%,#e5f4ed 0,transparent 32%),#f4f8f6; }
+.entry-direction-screen { width:100%; height:100%; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior-y:contain; touch-action:pan-y; -webkit-overflow-scrolling:touch; padding:clamp(18px,4vw,54px); background:radial-gradient(circle at 20% 8%,#e5f4ed 0,transparent 32%),#f4f8f6; }
 .entry-direction-card { width:min(760px,100%); margin:0 auto; padding:clamp(24px,5vw,52px); border:1px solid #d7e4de; border-radius:28px; background:#fff; box-shadow:0 24px 70px rgba(35,78,61,.13); }
 .entry-direction-kicker { display:inline-flex; margin-top:34px; color:var(--green); font-size:13px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
 .entry-direction-card h1 { margin:12px 0 10px; color:#16221e; font-size:clamp(30px,5vw,48px); line-height:1.08; }
@@ -970,12 +970,33 @@ article.capability-card strong { font-weight:650; }
 .entry-direction-options small { margin-top:4px; color:var(--muted); font-size:13px; line-height:1.4; }
 .entry-direction-options b { color:var(--green); font-size:22px; }
 .entry-direction-error { margin:18px 0 0; padding:11px 13px; border-radius:12px; background:#fff0ef; color:#a43b35; font-size:13px; }
+.entry-direction-return { position:fixed; top:max(14px,env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right)); left:auto; z-index:90; display:flex; align-items:center; gap:8px; min-height:42px; padding:9px 14px; border:1px solid #c9ddd4; border-radius:13px; background:rgba(255,255,255,.96); color:var(--green-dark); font:inherit; font-size:13px; font-weight:700; cursor:pointer; box-shadow:0 8px 24px rgba(28,72,56,.14); backdrop-filter:blur(8px); }
+.entry-direction-return.inline-return { position:static; width:100%; min-height:46px; justify-content:center; margin-top:12px; padding:11px 16px; border-radius:13px; box-shadow:none; backdrop-filter:none; font-size:13px; line-height:1.2; }
+.entry-direction-return:hover,.entry-direction-return:focus-visible { border-color:var(--green); outline:none; transform:translateY(-1px); }
+.psychology-entry-screen { width:100%; height:100%; min-height:0; padding:clamp(72px,8vw,92px) clamp(18px,4vw,54px) clamp(24px,5vw,54px); overflow-x:hidden; overflow-y:auto; overscroll-behavior-y:contain; touch-action:pan-y; -webkit-overflow-scrolling:touch; background:radial-gradient(circle at 20% 8%,#e5f4ed 0,transparent 32%),#f4f8f6; }
+.psychology-entry-card { width:min(680px,100%); margin:0 auto; padding:clamp(24px,5vw,48px); border:1px solid #d7e4de; border-radius:28px; background:#fff; box-shadow:0 24px 70px rgba(35,78,61,.13); }
+.psychology-entry-card h1 { margin:12px 0 10px; color:#16221e; font-size:clamp(28px,5vw,42px); line-height:1.12; }
+.psychology-entry-lead { margin:0 0 26px; color:var(--muted); line-height:1.55; }
+.psychology-entry-form { display:grid; gap:17px; }
+.psychology-entry-form label,.psychology-entry-form label > span { display:block; }
+.psychology-entry-form label > span { margin:0 0 7px; color:#244c3e; font-size:13px; font-weight:700; }
+.psychology-entry-form input,.psychology-entry-form select,.psychology-entry-form textarea { width:100%; min-height:52px; padding:13px 15px; border:1px solid #cdded6; border-radius:14px; background:#fff; color:#17221f; font:inherit; }
+.psychology-entry-form textarea { min-height:112px; resize:vertical; line-height:1.5; }
+.psychology-entry-form input:focus,.psychology-entry-form select:focus,.psychology-entry-form textarea:focus { border-color:var(--green); outline:3px solid rgba(31,126,96,.1); }
+.psychology-entry-row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.psychology-entry-note { margin:0; color:#6f7e78; font-size:12px; line-height:1.5; }
+.psychology-entry-submit { margin-top:1px; }
 @media(max-width:560px) {
   .entry-direction-screen { padding:0; background:#fff; }
   .entry-direction-card { min-height:100dvh; padding:24px 18px calc(24px + env(safe-area-inset-bottom)); border:0; border-radius:0; box-shadow:none; }
   .entry-direction-kicker { margin-top:30px; }
   .entry-direction-options button { grid-template-columns:44px minmax(0,1fr) 18px; gap:11px; padding:15px 13px; }
   .entry-direction-options i { width:44px; height:44px; border-radius:13px; font-size:20px; }
+  .entry-direction-return { top:calc(21px + env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right)); bottom:auto; left:auto; width:auto; min-height:44px; justify-content:center; padding:9px 12px; border-radius:13px; font-size:11px; line-height:1; white-space:nowrap; }
+  .entry-direction-return span { font-size:18px; }
+  .psychology-entry-screen { padding:calc(65px + env(safe-area-inset-top)) 0 0; background:#fff; }
+  .psychology-entry-card { min-height:calc(100dvh - 65px); padding:22px 18px calc(24px + env(safe-area-inset-bottom)); border:0; border-radius:0; box-shadow:none; }
+  .psychology-entry-row { grid-template-columns:1fr; }
 }
 
 /* Keep the fixed marketer CTA aligned with the onboarding card's content box. */

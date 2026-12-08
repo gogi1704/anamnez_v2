@@ -33,8 +33,8 @@ MASTERCLASS_PSYCHOLOGY_WELCOME = (
     "простую технику на сейчас.\n\n"
     "Напишите как есть, без правильных формулировок: что сейчас беспокоит "
     "больше всего?\n\n"
-    "Если захочется поговорить с психологом — первая 30-минутная сессия "
-    "бесплатна.\n\n"
+    "Если захочется поговорить с психологом лично, в разделе сессий можно "
+    "оплатить 60-минутную встречу и оставить заявку.\n\n"
     "Если вам прямо сейчас очень плохо или появились мысли причинить себе вред "
     "— напишите об этом, я сразу подскажу, куда обратиться."
 )
@@ -5390,7 +5390,7 @@ def create_psychology_session_payment_order(
     if age is not None and age < 18:
         raise ValueError(
             "Платные психологические сессии недоступны несовершеннолетним. "
-            "Обратитесь к психологу через бесплатную поддержку"
+            "Обратитесь за помощью к родителю или законному представителю"
         )
     package = psychology_session_package(session_count)
     count = package["sessions"]
@@ -5473,7 +5473,7 @@ def complete_test_psychology_session_payment(order_id: str) -> dict:
 
 
 def psychology_session_summary(conversation_id: str) -> dict:
-    """Return call-session history and the free/paid balance for one psychology chat."""
+    """Return call-session history and the prepaid balance for one psychology chat."""
     conversation = get_conversation(conversation_id)
     if not conversation or conversation.get("dialog_type") != "masterclass_psychology":
         raise ValueError("Чат психологической поддержки не найден")
@@ -5499,7 +5499,6 @@ def psychology_session_summary(conversation_id: str) -> dict:
         1 for item in session_items
         if item["access_type"] == "paid" and item["status"] == "completed"
     )
-    free_used = any(item["access_type"] == "free" for item in session_items)
     completed = sum(1 for item in session_items if item["status"] == "completed")
     requested = next((item for item in session_items if item["status"] == "requested"), None)
     purchased_count = sum(_psychology_order_session_count(row["items"]) for row in purchased)
@@ -5510,10 +5509,10 @@ def psychology_session_summary(conversation_id: str) -> dict:
         "total_started": len(session_items),
         "completed_count": completed,
         "pending_session": requested,
-        "free_available": not free_used,
+        "free_available": False,
         "purchased_count": purchased_count,
         "remaining_paid": remaining_paid,
-        "available_total": remaining_paid + int(not free_used),
+        "available_total": remaining_paid,
         "packages": [psychology_session_package(1)],
     }
 
@@ -5775,7 +5774,7 @@ def psychology_client_card(conversation_id: str, request_number: str = "") -> st
 
 
 def request_psychology_session(conversation_id: str) -> dict:
-    """Create a request for a human consultation, consuming free/paid access once."""
+    """Create a request for a human consultation, consuming prepaid access once."""
     chel_id = current_chel_id()
     now = utc_now()
     with _write_lock, connection() as conn:
@@ -5794,42 +5793,34 @@ def request_psychology_session(conversation_id: str) -> dict:
         ).fetchone()
         if pending:
             return {**dict(pending), "created": False}
-        free_used = conn.execute(
-            """SELECT 1 FROM psychology_sessions
-               WHERE conversation_id=? AND chel_id=? AND access_type='free' LIMIT 1""",
-            (conversation_id, chel_id),
-        ).fetchone()
-        access_type = "free"
+        access_type = "paid"
         payment_order_id = None
         payment_credit_number = None
-        paid_orders = []
-        if free_used:
-            paid_orders = conn.execute(
-                """SELECT po.id,po.items FROM payment_orders po
-                   WHERE po.chel_id=? AND po.order_type='psychology_session'
-                     AND po.target_conversation_id=? AND po.status='succeeded'
-                     AND po.paid=1
-                   ORDER BY COALESCE(po.paid_at,po.created_at),po.created_at""",
-                (chel_id, conversation_id),
-            ).fetchall()
-            for paid_order in paid_orders:
-                credit_count = _psychology_order_session_count(paid_order["items"])
-                legacy_uses = int(conn.execute(
-                    "SELECT COUNT(*) FROM psychology_sessions WHERE payment_order_id=?",
-                    (paid_order["id"],),
-                ).fetchone()[0])
-                package_uses = int(conn.execute(
-                    "SELECT COUNT(*) FROM psychology_session_credit_uses WHERE payment_order_id=?",
-                    (paid_order["id"],),
-                ).fetchone()[0])
-                used_count = legacy_uses + package_uses
-                if used_count < credit_count:
-                    payment_order_id = paid_order["id"]
-                    payment_credit_number = used_count + 1
-                    break
-            if not payment_order_id:
-                raise ValueError("Бесплатная консультация уже использована. Купите сессию, чтобы оставить заявку")
-            access_type = "paid"
+        paid_orders = conn.execute(
+            """SELECT po.id,po.items FROM payment_orders po
+               WHERE po.chel_id=? AND po.order_type='psychology_session'
+                 AND po.target_conversation_id=? AND po.status='succeeded'
+                 AND po.paid=1
+               ORDER BY COALESCE(po.paid_at,po.created_at),po.created_at""",
+            (chel_id, conversation_id),
+        ).fetchall()
+        for paid_order in paid_orders:
+            credit_count = _psychology_order_session_count(paid_order["items"])
+            legacy_uses = int(conn.execute(
+                "SELECT COUNT(*) FROM psychology_sessions WHERE payment_order_id=?",
+                (paid_order["id"],),
+            ).fetchone()[0])
+            package_uses = int(conn.execute(
+                "SELECT COUNT(*) FROM psychology_session_credit_uses WHERE payment_order_id=?",
+                (paid_order["id"],),
+            ).fetchone()[0])
+            used_count = legacy_uses + package_uses
+            if used_count < credit_count:
+                payment_order_id = paid_order["id"]
+                payment_credit_number = used_count + 1
+                break
+        if not payment_order_id:
+            raise ValueError("Сначала оплатите 60-минутную сессию, чтобы оставить заявку")
         number = int(conn.execute(
             """SELECT COALESCE(MAX(session_number),0)+1 FROM psychology_sessions
                WHERE conversation_id=? AND chel_id=?""",
@@ -10107,6 +10098,72 @@ def create_or_get_masterclass_psychology_conversation() -> dict:
     return get_conversation(conversation["id"])
 
 
+def record_psychology_entry_intake(conversation_id: str, problem: str) -> dict:
+    """Attach the short public-entry questionnaire to Vita's existing chat."""
+    problem = " ".join(str(problem or "").split())[:500]
+    conversation = get_conversation(conversation_id)
+    if not conversation or conversation.get("dialog_type") != "masterclass_psychology":
+        raise ValueError("Чат психологической поддержки не найден")
+    profile = get_profile()
+    try:
+        context = json.loads(conversation.get("context_summary") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        context = {}
+    if not isinstance(context, dict):
+        context = {}
+    if problem:
+        known_facts = [
+            str(item) for item in (context.get("known_facts") or [])
+            if not str(item).startswith("Предварительная тема обращения:")
+        ]
+        known_facts.append(f"Предварительная тема обращения: {problem}")
+        context.update({
+            "current_topic": problem,
+            "topic_relation": "new",
+            "user_goal": "получить психологическую поддержку по указанной теме",
+            "known_facts": known_facts[-12:],
+        })
+        with _write_lock, connection() as conn:
+            conn.execute(
+                """UPDATE conversations SET context_summary=?,updated_at=?
+                   WHERE id=? AND chel_id=?""",
+                (
+                    json.dumps(context, ensure_ascii=False), utc_now(),
+                    conversation_id, current_chel_id(),
+                ),
+            )
+            conn.commit()
+        add_message(
+            conversation_id, "user", f"Предварительная тема разговора: {problem}", None,
+            {"action": "psychology_entry_intake", "source": "entry_direction"},
+        )
+    preferred_name = str(profile.get("preferred_name") or "").strip()
+    greeting = f"Спасибо, {preferred_name}. " if preferred_name else "Спасибо. "
+    add_message(
+        conversation_id, "assistant",
+        greeting + ((
+            "Я учла предварительную тему. Расскажите, пожалуйста, что сейчас "
+            "беспокоит сильнее всего и как давно это продолжается?"
+        ) if problem else (
+            "Расскажите, пожалуйста, что вам хотелось бы обсудить и как давно "
+            "это вас беспокоит?"
+        )),
+        "psychologist",
+        {"action": "psychology_entry_acknowledgement", "source": "entry_direction"},
+    )
+    state = get_psychology_dialog_state(conversation_id)
+    state_update = {
+        "name": preferred_name[:100],
+        "age": profile.get("age"),
+        "stage": "details",
+    }
+    if problem:
+        state_update["client_quote"] = problem
+    state.update(state_update)
+    save_psychology_dialog_state(conversation_id, state, increment_message=False)
+    return get_conversation(conversation_id)
+
+
 def get_weight_control_state(conversation_id: str) -> dict | None:
     with connection() as conn:
         row = conn.execute(
@@ -13333,7 +13390,7 @@ def entry_route_choice_required() -> bool:
 def set_entry_route(route: str) -> dict:
     """Persist the user's self-selected entry direction across devices."""
     route = str(route or "").strip().lower()
-    if route not in {"masterclass", "medical_exam", "results", "other"}:
+    if route not in {"masterclass", "medical_exam", "results", "psychology", "other"}:
         raise ValueError("Выберите направление входа")
     now = utc_now()
     with _write_lock, connection() as conn:

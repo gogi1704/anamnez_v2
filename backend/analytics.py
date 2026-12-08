@@ -174,7 +174,9 @@ def _marketer_variant_business_metrics(chel_ids: set[str]) -> dict:
 
 ALLOWED_EVENTS = {
     "landing_viewed", "experiment_assigned", "welcome_viewed", "welcome_continued", "auth_gate_viewed",
-    "entry_route_viewed", "entry_route_selected", "masterclass_psychology_chat_opened",
+    "entry_route_viewed", "entry_route_selected", "psychology_entry_completed",
+    "psychology_entry_questionnaire_viewed", "psychology_entry_questionnaire_completed",
+    "masterclass_psychology_chat_opened",
     "chat_guide_started", "chat_guide_completed", "chat_guide_repeated",
     "masterclass_profile_completed", "psychology_session_requested",
     "psychology_session_manager_help_requested", "psychology_session_payment_created",
@@ -894,7 +896,7 @@ def _metric2_screen_definitions() -> list[dict]:
             "title": "Заявка на сессию",
             "stage": "Психологическая поддержка · заявка",
             "kind": "psychology_session_request",
-            "description": "Подтверждение бесплатной 30-минутной или предоплаченной 60-минутной сессии с психологом в согласованном формате.",
+            "description": "Подтверждение заявки на предоплаченную 60-минутную сессию с психологом в согласованном формате.",
             "parent_id": "psychology_sessions", "flow": "masterclass",
             "legacy_reach": [],
             "actions": [

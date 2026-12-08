@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127-lab-consultation-repeat-v66">
+  <link rel="stylesheet" href="/static/styles.css?v=20261209-psychology-chat-open-v72">
   <link rel="stylesheet" href="/static/rich-text.2bf1f5fab764.css">
 </head>
 <body>
@@ -25,6 +25,9 @@
     <div class="user-top-progress-copy"><span class="user-top-progress-spinner" aria-hidden="true"></span><strong id="userTopProgressText">Загружаем данные…</strong></div>
     <div class="user-top-progress-track" aria-hidden="true"><i></i></div>
   </div>
+  <button class="entry-direction-return hidden" id="entryDirectionReturn" type="button">
+    <span aria-hidden="true">←</span> Назад
+  </button>
   <main class="welcome-screen hidden" id="welcomeScreen" aria-live="polite">
     <section class="welcome-card">
       <div class="welcome-brand" aria-label="Консилиум">
@@ -73,11 +76,37 @@
         <button type="button" data-entry-route="results">
           <i aria-hidden="true">▤</i><span><strong>Получить результаты анализов</strong><small>Найти результаты по номеру пробирки и открыть расшифровку</small></span><b aria-hidden="true">→</b>
         </button>
+        <button type="button" data-entry-route="psychology">
+          <i aria-hidden="true">Ψ</i><span><strong>Консультация психолога</strong><small>Короткая анкета и конфиденциальный чат с психологическим помощником</small></span><b aria-hidden="true">→</b>
+        </button>
         <button type="button" data-entry-route="other">
           <i aria-hidden="true">✦</i><span><strong>По другому вопросу</strong><small>Открыть общий чат с Ольгой</small></span><b aria-hidden="true">→</b>
         </button>
       </div>
       <p class="entry-direction-error hidden" id="entryDirectionError" role="alert"></p>
+    </section>
+  </main>
+
+  <main class="psychology-entry-screen hidden" id="psychologyEntryScreen" aria-live="polite">
+    <section class="psychology-entry-card">
+      <div class="welcome-brand" aria-label="Консилиум">
+        <span aria-hidden="true">К</span>
+        <div><strong>Консилиум</strong><small>Психологическая поддержка</small></div>
+      </div>
+      <span class="entry-direction-kicker">Мини-анкета</span>
+      <h1>Расскажите немного о себе</h1>
+      <p class="psychology-entry-lead">Ответы помогут Вите начать разговор бережно и без лишних повторных вопросов.</p>
+      <form class="psychology-entry-form" id="psychologyEntryForm">
+        <label><span>Как к вам обращаться</span><input id="psychologyEntryName" name="preferred_name" type="text" autocomplete="name" maxlength="100" placeholder="Имя" required></label>
+        <div class="psychology-entry-row">
+          <label><span>Пол</span><select id="psychologyEntrySex" name="sex" required><option value="">Выберите</option><option value="female">Женский</option><option value="male">Мужской</option></select></label>
+          <label><span>Возраст</span><input id="psychologyEntryAge" name="age" type="number" inputmode="numeric" min="5" max="99" placeholder="Например, 35" required></label>
+        </div>
+        <label><span>Какая проблема беспокоит — в двух словах (необязательно)</span><textarea id="psychologyEntryProblem" name="problem" rows="4" maxlength="500" placeholder="Например: тревога, усталость, сложности в отношениях"></textarea></label>
+        <p class="psychology-entry-note">Это не экстренная служба. Если есть непосредственная угроза жизни или здоровью, позвоните 112.</p>
+        <p class="entry-direction-error hidden" id="psychologyEntryError" role="alert"></p>
+        <button class="welcome-next psychology-entry-submit" id="psychologyEntrySubmit" type="submit"><span>Перейти в чат с Витой</span><span aria-hidden="true">→</span></button>
+      </form>
     </section>
   </main>
 
@@ -339,7 +368,7 @@
         <div class="psychology-sessions-heading-icon" aria-hidden="true">Ψ</div>
         <div><span>Психологическая поддержка</span><h2 id="psychologySessionsTitle">Сессии с психологом</h2></div>
       </header>
-      <p class="psychology-sessions-lead">Сессия — это отдельная встреча с психологом в согласованном формате. Первая сессия длится 30 минут и бесплатна. Оплаченная сессия длится 60 минут.</p>
+      <p class="psychology-sessions-lead">Сессия — это отдельная оплаченная встреча с психологом в согласованном формате. Одна сессия длится 60 минут.</p>
       <div class="psychology-sessions-summary" id="psychologySessionsSummary"></div>
       <h3 class="psychology-sessions-list-title">Проведённые сессии</h3>
       <div class="psychology-sessions-list" id="psychologySessionsList" aria-live="polite"></div>
@@ -976,9 +1005,9 @@
     </div>
   </div>
 
-  <script src="/static/metrika.js?v=20261127-lab-consultation-repeat-v66"></script>
-  <script src="/static/agents.js?v=20261127-lab-consultation-repeat-v66"></script>
+  <script src="/static/metrika.js?v=20261209-psychology-chat-open-v72"></script>
+  <script src="/static/agents.js?v=20261209-psychology-chat-open-v72"></script>
   <script src="/static/rich-text.js?v=20260929-loose-lists-v1"></script>
-  <script src="/static/app.js?v=20261127-lab-consultation-repeat-v66"></script>
+  <script src="/static/app.js?v=20261209-psychology-chat-open-v72"></script>
 </body>
 </html>

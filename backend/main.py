@@ -1970,7 +1970,7 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                 if not source or source.get("dialog_type") != "masterclass_psychology":
                     return self._json(404, {"detail": "Психологический диалог не найден"})
                 summary = db.psychology_session_summary(source_id)
-                if summary.get("free_available") or int(summary.get("remaining_paid") or 0) < 1:
+                if int(summary.get("remaining_paid") or 0) < 1:
                     raise ValueError("Помощь менеджера доступна при заявке на оплаченную сессию")
                 if (
                     source.get("human_ticket_id")
@@ -2409,7 +2409,7 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                     db.record_masterclass_access(link["access_token"], db.current_chel_id())
                     route_path = f"/masterclass/{link['access_token']}"
                     entry = db.current_masterclass_access()
-                if route == "other" and not db.current_external_identities():
+                if route in {"other", "psychology"} and not db.current_external_identities():
                     db.mark_current_user_registered("anonymous")
                 self._track_analytics("entry_route_selected", {"route": route})
                 return self._json(200, {
@@ -2418,6 +2418,39 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                     "masterclass_entry": entry,
                 })
             except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+                return self._json(422, {"detail": str(exc)})
+        if path == "/api/psychology-entry":
+            try:
+                payload = self._read_json(max_bytes=8_000)
+                existing = db.get_profile()
+                try:
+                    age = int(str(payload.get("age") or "").strip())
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("Укажите возраст целым числом") from exc
+                if not 5 <= age <= 99:
+                    raise ValueError("Возраст должен быть от 5 до 99 лет")
+                profile = self._validate_profile({**existing, **payload, "age": None})
+                profile["age"] = age
+                if not profile.get("preferred_name"):
+                    raise ValueError("Укажите имя")
+                if profile.get("sex") not in {"female", "male"}:
+                    raise ValueError("Укажите пол")
+                problem = " ".join(str(payload.get("problem") or "").split())[:500]
+                saved = db.save_profile(profile)
+                conversation = db.create_or_get_masterclass_psychology_conversation()
+                conversation = db.record_psychology_entry_intake(
+                    conversation["id"], problem,
+                )
+                self._track_analytics("psychology_entry_completed", {
+                    "conversation_id": conversation["id"],
+                    "screen": "psychology_entry",
+                })
+                return self._json(200, {
+                    "status": "completed",
+                    "profile": saved,
+                    "conversation": conversation,
+                })
+            except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
                 return self._json(422, {"detail": str(exc)})
         if path == "/api/masterclass-entry/start":
             try:

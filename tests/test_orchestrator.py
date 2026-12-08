@@ -304,7 +304,7 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(fake.answer_calls[-1]["agent_id"], "psychologist")
         self.assertEqual(fake.answer_calls[-1]["route"].action, "continue")
         session_status = fake.route_calls[-1]["conversation"]["_psychology_session_status"]
-        self.assertTrue(session_status["free_available"])
+        self.assertFalse(session_status["free_available"])
         self.assertEqual(session_status["completed_count"], 0)
         self.assertEqual(session_status["remaining_paid"], 0)
         self.assertEqual(len(session_status["packages"]), 1)
@@ -1539,6 +1539,15 @@ class OrchestratorTests(unittest.TestCase):
             conversation = db.create_conversation(
                 "Психологическая поддержка", dialog_type="masterclass_psychology",
             )
+            order = db.create_psychology_session_payment_order(conversation["id"])
+            now = db.utc_now()
+            with db.connection() as conn:
+                conn.execute(
+                    """UPDATE payment_orders SET status='succeeded',paid=1,paid_at=?,updated_at=?
+                       WHERE id=?""",
+                    (now, now, order["id"]),
+                )
+                conn.commit()
             session = db.request_psychology_session(conversation["id"])
             self.assertTrue(session["created"])
             self.assertEqual(db.get_conversation(conversation["id"])["human_channel"], "call")
@@ -2163,7 +2172,7 @@ class OrchestratorTests(unittest.TestCase):
             "continue", "psychologist", "Тест", normalize_context(None),
         )
         session_status = {
-            "free_available": True, "completed_count": 0,
+            "free_available": False, "completed_count": 0,
             "purchased_count": 0, "remaining_paid": 0,
             "pending_request": None, "packages": [],
         }
@@ -4849,14 +4858,14 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("controllerchange", script)
         self.assertIn("url.pathname.startsWith('/api/')", worker)
         self.assertIn("url.pathname.startsWith('/auth/')", worker)
-        self.assertIn("consilium-shell-v226", worker)
+        self.assertIn("consilium-shell-v232", worker)
         self.assertIn("fetch(request)", worker)
-        self.assertIn("/static/styles.css?v=20261127-lab-consultation-repeat-v66", index)
+        self.assertIn("/static/styles.css?v=20261209-psychology-chat-open-v72", index)
         self.assertIn("/static/rich-text.2bf1f5fab764.css", index)
         self.assertTrue((project_root / "static" / "styles.07ffaefb4795.css").is_file())
         self.assertTrue((project_root / "static" / "rich-text.2bf1f5fab764.css").is_file())
-        self.assertIn("/static/app.js?v=20261127-lab-consultation-repeat-v66", index)
-        self.assertIn("/static/metrika.js?v=20261127-lab-consultation-repeat-v66", index)
+        self.assertIn("/static/app.js?v=20261209-psychology-chat-open-v72", index)
+        self.assertIn("/static/metrika.js?v=20261209-psychology-chat-open-v72", index)
         self.assertIn("function safeUrl(value)", script)
         self.assertIn("error.code === 'http_404'", script)
         self.assertIn("fallback && fallback.id !== id", script)
@@ -4952,7 +4961,7 @@ class OrchestratorTests(unittest.TestCase):
         main = (project_root / "backend" / "main.py").read_text(encoding="utf-8")
         config = (project_root / "backend" / "config.py").read_text(encoding="utf-8")
 
-        self.assertIn('src="/static/metrika.js?v=20261127-lab-consultation-repeat-v66"', index)
+        self.assertIn('src="/static/metrika.js?v=20261209-psychology-chat-open-v72"', index)
         self.assertIn('YANDEX_METRIKA_COUNTER_ID', config)
         self.assertIn('path == "/api/public-config"', main)
         self.assertIn('"metrika.js"', main)
@@ -6327,7 +6336,7 @@ class OrchestratorTests(unittest.TestCase):
             "id": "psy-session-1",
             "created": True,
             "request_number": "43817",
-            "access_type": "free",
+            "access_type": "paid",
         }
         with (
             patch(

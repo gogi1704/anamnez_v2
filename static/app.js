@@ -71,6 +71,7 @@ const state = {
   postOnboardingFlowBlocked: false,
   postOnboardingConsultationPending: false,
   consultationTopic: '',
+  entryDirectionReturnEnabled: false,
 };
 
 const $ = selector => document.querySelector(selector);
@@ -85,6 +86,7 @@ const SPECIALIST_ANALYSIS_PENDING_KEY = 'consilium_specialist_analysis_pending';
 const REQUESTED_CONVERSATION_KEY = 'consilium_requested_conversation_id';
 const PAYMENT_PENDING_ORDER_KEY = 'consilium_pending_payment_order';
 const RESULT_FLOW_KEY = 'consilium_result_flow_v1';
+const ENTRY_DIRECTION_RETURN_KEY = 'consilium_entry_direction_return_v1';
 const LEGACY_PSYCHOLOGY_CHAT_GUIDE_KEY = 'consilium_psychology_chat_guide_v1';
 const INSTALL_REOFFER_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 let userAudioContext = null;
@@ -709,15 +711,144 @@ function setAuthStatus(message = '', error = false) {
 }
 
 function hideEntryScreens() {
+  placeEntryDirectionReturn('default');
   $('#welcomeScreen').classList.add('hidden');
   $('#entryDirectionScreen').classList.add('hidden');
+  $('#psychologyEntryScreen').classList.add('hidden');
   $('#authGate').classList.add('hidden');
   $('#onboarding').classList.add('hidden');
   $('#appShell').classList.add('hidden');
 }
 
+function placeEntryDirectionReturn(context = 'default') {
+  const button = $('#entryDirectionReturn');
+  if (!button) return;
+  button.classList.toggle('inline-return', context !== 'default');
+  const targets = {
+    welcome:$('#welcomeNextButton'),
+    psychology:$('#psychologyEntrySubmit'),
+    auth:$('#authGate .auth-options'),
+    onboarding:$('#onboardingContent'),
+  };
+  const target = targets[context === 'result' ? 'onboarding' : context];
+  if (target) {
+    if (button.previousElementSibling !== target) target.after(button);
+    return;
+  }
+  if (button.parentElement !== document.body) {
+    const welcome = $('#welcomeScreen');
+    document.body.insertBefore(button, welcome);
+  }
+}
+
+function setEntryDirectionReturn(enabled) {
+  state.entryDirectionReturnEnabled = Boolean(enabled);
+  $('#entryDirectionReturn').classList.toggle('hidden', !state.entryDirectionReturnEnabled);
+  if (state.entryDirectionReturnEnabled) sessionStorage.setItem(ENTRY_DIRECTION_RETURN_KEY, '1');
+}
+
+function clickCurrentScreenBackAction() {
+  const actions = [
+    'back', 'question-back', 'not-medical-exam-back',
+    'close-exam-catalog-info', 'close-results-preview', 'marketer-result-back',
+    'exam-offer', 'back-to-exams', 'back-to-payment',
+    'back-to-consultation-payment', 'back-to-psychology-session-payment',
+    'leave-payment-result', 'close-current-exams',
+  ];
+  for (const action of actions) {
+    const button = document.querySelector(
+      `#onboarding:not(.hidden) [data-onboarding-action="${action}"]`,
+    );
+    if (button && !button.disabled) {
+      button.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+function returnFromResultScreen() {
+  const stage = readResultFlow()?.stage || '';
+  if (stage === 'welcome') return false;
+  if (stage === 'messenger') {
+    renderResultWelcome();
+    return true;
+  }
+  if (stage === 'tube') {
+    const identified = Boolean(
+      state.identity?.authenticated || linkedMessengerProviders().size,
+    );
+    if (identified) renderResultWelcome();
+    else renderResultMessenger();
+    return true;
+  }
+  if (stage === 'notification') {
+    renderResultNotFound();
+    return true;
+  }
+  if (['search', 'found', 'not_found'].includes(stage)) {
+    renderResultTube();
+    return true;
+  }
+  return false;
+}
+
+function returnToPreviousEntryScreen() {
+  document.querySelectorAll('[role="dialog"]').forEach(item => item.classList.add('hidden'));
+  document.body.classList.remove('show-team');
+
+  if (!$('#psychologyEntryScreen').classList.contains('hidden')) {
+    showEntryDirection();
+    return;
+  }
+  if (!$('#authGate').classList.contains('hidden')) {
+    showWelcome(welcomeNextAction || (() => showAuthGate()));
+    return;
+  }
+  if (!$('#welcomeScreen').classList.contains('hidden')) {
+    showEntryDirection();
+    return;
+  }
+  if (!$('#onboarding').classList.contains('hidden')) {
+    if (state.resultFlowActive && returnFromResultScreen()) return;
+    if (clickCurrentScreenBackAction()) return;
+    if (currentOnboardingAnalyticsScreen.startsWith('question_')) {
+      if (state.onboardingStep > 0) state.onboardingStep -= 1;
+      else return renderAppearance();
+      renderQuestion();
+      return;
+    }
+    if (currentOnboardingAnalyticsScreen === 'appearance') {
+      showWelcome(startApplication);
+      return;
+    }
+    if (currentOnboardingAnalyticsScreen === 'questionnaire_results') {
+      state.onboardingStep = Math.max(0, activeOnboardingQuestions().length - 1);
+      renderQuestion();
+      return;
+    }
+    if (currentOnboardingAnalyticsScreen === 'exam_objection') {
+      renderExamSelection();
+      return;
+    }
+    if (currentOnboardingAnalyticsScreen === 'completion') {
+      renderPayment();
+      return;
+    }
+    if (currentOnboardingAnalyticsScreen === 'completion_skipped') {
+      renderExamSkipConfirmation();
+      return;
+    }
+  }
+
+  clearResultFlow();
+  history.replaceState({}, '', '/');
+  showEntryDirection();
+}
+
 function showEntryDirection() {
   hideEntryScreens();
+  setEntryDirectionReturn(false);
   document.querySelectorAll('[data-entry-route]').forEach(item => { item.disabled = false; });
   $('#entryDirectionError').classList.add('hidden');
   $('#entryDirectionError').textContent = '';
@@ -736,6 +867,7 @@ async function selectEntryDirection(route, button) {
     });
     state.identity.entry_route = result.route;
     state.identity.entry_route_choice_required = false;
+    setEntryDirectionReturn(true);
     trackEvent('entry_route_selected', {screen:'entry_route',route});
     // The chooser is a full-screen layer.  Leaving it visible here keeps the
     // next screen underneath an opaque page with all route buttons disabled,
@@ -763,6 +895,14 @@ async function selectEntryDirection(route, button) {
       await enterResultFlow({explicit:true});
       return;
     }
+    if (route === 'psychology') {
+      localStorage.setItem(
+        ANONYMOUS_ACCESS_KEY, result.chel_id || state.identity?.chel_id || '',
+      );
+      state.profile = await api('/api/profile');
+      showPsychologyEntry();
+      return;
+    }
     localStorage.setItem(
       ANONYMOUS_ACCESS_KEY, result.chel_id || state.identity?.chel_id || '',
     );
@@ -779,14 +919,78 @@ async function selectEntryDirection(route, button) {
   }
 }
 
+function showPsychologyEntry() {
+  hideEntryScreens();
+  placeEntryDirectionReturn('psychology');
+  const profile = state.profile || {};
+  $('#psychologyEntryName').value = profile.preferred_name || '';
+  $('#psychologyEntrySex').value = ['female','male'].includes(profile.sex) ? profile.sex : '';
+  $('#psychologyEntryAge').value = profile.age || '';
+  $('#psychologyEntryProblem').value = '';
+  $('#psychologyEntryError').textContent = '';
+  $('#psychologyEntryError').classList.add('hidden');
+  $('#psychologyEntrySubmit').disabled = false;
+  $('#psychologyEntryScreen').classList.remove('hidden');
+  $('#psychologyEntryScreen').scrollTop = 0;
+  $('#psychologyEntryName').focus({preventScroll:true});
+  trackEvent('psychology_entry_questionnaire_viewed', {screen:'psychology_entry'});
+}
+
+async function submitPsychologyEntry(event) {
+  event.preventDefault();
+  if (state.processing) return;
+  const button = $('#psychologyEntrySubmit');
+  const error = $('#psychologyEntryError');
+  const payload = {
+    preferred_name: $('#psychologyEntryName').value.trim(),
+    sex: $('#psychologyEntrySex').value,
+    age: $('#psychologyEntryAge').value,
+    problem: $('#psychologyEntryProblem').value.trim(),
+  };
+  state.processing = true;
+  button.disabled = true;
+  error.classList.add('hidden');
+  beginUserProgress('Открываем чат с Витой…');
+  try {
+    const result = await api('/api/psychology-entry', {
+      method:'POST', body:JSON.stringify(payload),
+    });
+    state.profile = result.profile;
+    state.onboarding = await api('/api/onboarding');
+    const conversationId = result.conversation.id;
+    const mainWasInitialized = state.mainInitialized;
+    state.conversationId = conversationId;
+    state.conversationType = result.conversation.dialog_type || 'masterclass_psychology';
+    localStorage.setItem('consilium_conversation_id', conversationId);
+    // openConversation intentionally ignores navigation while another action is
+    // processing.  The questionnaire action is complete at this point, so
+    // release that guard before entering Vita's chat.
+    state.processing = false;
+    trackEvent('psychology_entry_questionnaire_completed', {screen:'psychology_entry'});
+    await openMainApp({skipIntro:true, allowIncompleteOnboarding:true});
+    if (mainWasInitialized) await openConversation(conversationId);
+    document.body.classList.remove('show-team');
+  } catch (requestError) {
+    error.textContent = requestError.message;
+    error.classList.remove('hidden');
+    button.disabled = false;
+  } finally {
+    state.processing = false;
+    endUserProgress();
+  }
+}
+
 $('#entryDirectionScreen').addEventListener('click', event => {
   const button = event.target.closest('[data-entry-route]');
   if (button) selectEntryDirection(button.dataset.entryRoute, button);
 });
+$('#entryDirectionReturn').addEventListener('click', returnToPreviousEntryScreen);
+$('#psychologyEntryForm').addEventListener('submit', submitPsychologyEntry);
 
 function showWelcome(nextAction) {
   welcomeNextAction = nextAction;
   hideEntryScreens();
+  placeEntryDirectionReturn('welcome');
   $('#welcomeScreen').classList.remove('hidden');
   $('#welcomeScreen').scrollTop = 0;
   requestAnimationFrame(() => queueSplitterStage('welcome_shown'));
@@ -1244,6 +1448,7 @@ function showResultScreen(screen, stage, progress, content) {
   state.resultFlowActive = true;
   $('#onboarding').classList.remove('hidden');
   setOnboardingMeta(stage, progress);
+  placeEntryDirectionReturn('result');
   $('#onboardingContent').innerHTML = `<div class="result-flow">${content}</div>`;
   $('#onboarding').scrollTop = 0;
   trackResultScreen(screen);
@@ -1600,6 +1805,7 @@ async function closePreExamReminder() {
 }
 
 function showAuthGate() {
+  placeEntryDirectionReturn('auth');
   $('#welcomeScreen').classList.add('hidden');
   $('#entryDirectionScreen').classList.add('hidden');
   $('#authGate').classList.remove('hidden');
@@ -1887,6 +2093,7 @@ function attachmentUrl(value) {
 }
 
 function setOnboardingMeta(stage, progress) {
+  placeEntryDirectionReturn('onboarding');
   $('#onboardingStage').textContent = stage;
   $('#onboardingProgress').style.width = `${progress}%`;
   $('#onboardingError').classList.add('hidden');
@@ -3784,8 +3991,12 @@ async function openMainApp({ skipIntro = false, allowIncompleteOnboarding = fals
   }
   state.returnToChatAfterExaminations = false;
   state.healthPassportCheckupMetric2 = false;
+  $('#welcomeScreen').classList.add('hidden');
+  $('#psychologyEntryScreen').classList.add('hidden');
+  $('#authGate').classList.add('hidden');
   $('#onboarding').classList.add('hidden');
   $('#entryDirectionScreen').classList.add('hidden');
+  setEntryDirectionReturn(false);
   $('#appShell').classList.remove('hidden');
   if (!state.mainInitialized) await initMainApp();
   trackEvent('chat_opened', { screen:'chat' });
@@ -5021,7 +5232,7 @@ const CHAT_GUIDE_SLIDES = {
     {
       target:'#psychologySessionsButton',
       title:'Сессии с психологом',
-      text:'Здесь находится история сессий, остаток предоплаченных сессий и кнопка новой заявки. Первая 30-минутная сессия бесплатна.',
+      text:'Здесь находится история встреч, остаток предоплаченных 60-минутных сессий и кнопка новой заявки.',
     },
     {
       target:'#messageInput',
@@ -5224,17 +5435,15 @@ function renderPsychologySessions(summary = {}) {
   const pending = summary.pending_session;
   const newSessionSubtitle = pending
     ? `Заявка № ${escapeHtml(pending.request_number || '—')} отправлена · психолог свяжется для согласования времени`
-    : summary.free_available
-      ? '30 минут · бесплатно'
-      : Number(summary.remaining_paid || 0) > 0
-        ? '60 минут · будет использована оплаченная сессия'
-        : 'Для заявки потребуется купить 60-минутную сессию';
+    : Number(summary.remaining_paid || 0) > 0
+      ? '60 минут · будет использована оплаченная сессия'
+      : 'Для заявки потребуется купить 60-минутную сессию';
   const newCard = `<button type="button" class="psychology-session-card psychology-session-new ${pending ? 'requested' : ''}" data-psychology-session-request>
     <i>＋</i><div><strong>Новая сессия</strong><span>${newSessionSubtitle}</span></div><b>Открыть</b>
   </button>`;
   const history = sessions.length ? sessions.map(item => {
     return `<article class="psychology-session-card">
-      <i>№ ${item.session_number}</i><div><strong>${item.access_type === 'free' ? 'Первая консультация · 30 минут бесплатно' : 'Сессия с психологом · 60 минут'}</strong><span>${psychologySessionDate(item.completed_at || item.started_at)}</span></div><b>Проведена</b>
+      <i>№ ${item.session_number}</i><div><strong>${item.access_type === 'free' ? 'Ознакомительная консультация · 30 минут' : 'Сессия с психологом · 60 минут'}</strong><span>${psychologySessionDate(item.completed_at || item.started_at)}</span></div><b>Проведена</b>
     </article>`;
   }).join('') : '<div class="psychology-sessions-empty">Проведённых сессий пока нет</div>';
   $('#psychologySessionsList').innerHTML = newCard + history;
@@ -5310,9 +5519,8 @@ function openPsychologySessionRequest() {
   const summary = state.psychologySessions || {};
   const button = $('#psychologySessionRequestConfirm');
   const pending = summary.pending_session;
-  const canRequest = Boolean(summary.free_available || Number(summary.remaining_paid || 0) > 0);
-  const paidRequestNeedsMessenger = !summary.free_available
-    && Number(summary.remaining_paid || 0) > 0
+  const canRequest = Boolean(Number(summary.remaining_paid || 0) > 0);
+  const paidRequestNeedsMessenger = Number(summary.remaining_paid || 0) > 0
     && !linkedMessengerProviders().size;
   const managerButton = $('#psychologySessionRequestManager');
   trackMasterclassAction('request', 'psychology_sessions');
@@ -5333,18 +5541,15 @@ function openPsychologySessionRequest() {
     $('#psychologySessionRequestCancel').classList.remove('hidden');
     managerButton.classList.remove('hidden');
   } else if (canRequest) {
-    const free = Boolean(summary.free_available);
     $('#psychologySessionRequestTitle').textContent = 'Оставить заявку на сессию?';
-    $('#psychologySessionRequestText').textContent = free
-      ? 'Пообщайтесь с дипломированным психологом. 30-минутная сессия бесплатна. После отправки заявки психолог свяжется с вами и согласует время и формат.'
-      : 'Будет зарезервирована одна предоплаченная 60-минутная сессия. После отправки заявки психолог свяжется с вами и согласует время и формат.';
+    $('#psychologySessionRequestText').textContent = 'Будет зарезервирована одна предоплаченная 60-минутная сессия. После отправки заявки психолог свяжется с вами и согласует время и формат.';
     button.dataset.mode = 'request';
     button.textContent = 'Да, оставить заявку';
     $('#psychologySessionRequestCancel').classList.remove('hidden');
     managerButton.classList.add('hidden');
   } else {
     $('#psychologySessionRequestTitle').textContent = 'Нужна оплаченная сессия';
-    $('#psychologySessionRequestText').textContent = 'Бесплатная сессия уже использована. Купите одну 60-минутную сессию, после чего сможете оставить заявку.';
+    $('#psychologySessionRequestText').textContent = 'Купите одну 60-минутную сессию, после чего сможете оставить заявку.';
     button.dataset.mode = 'purchase';
     button.textContent = 'Купить сессию';
     $('#psychologySessionRequestCancel').classList.remove('hidden');
@@ -8880,6 +9085,10 @@ async function init() {
     }
     const identity = await api('/api/me');
     state.identity = identity;
+    // The direction chooser is the common parent of every public branch.
+    // Keep its return control available for established users and after a
+    // page reload as well; showEntryDirection() hides it on the chooser itself.
+    setEntryDirectionReturn(true);
     initializeChatGuides(identity);
     consumeCompletedMessengerLink(identity);
     updateMessengerLinkMenu();

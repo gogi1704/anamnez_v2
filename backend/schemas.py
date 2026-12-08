@@ -42,7 +42,7 @@ DEFAULT_PSYCHOLOGY_DIALOG_STATE = {
     "session_offers_made": 0,
     "last_offer_message_index": None,
     "session_offer_declined": False,
-    "free_session_available": True,
+    "free_session_available": False,
     "remaining_paid": 0,
     "pending_request": None,
 }

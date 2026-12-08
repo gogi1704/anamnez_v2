@@ -98,7 +98,7 @@ class IkpAccessTests(unittest.TestCase):
         finally:
             db.set_current_chel_id(previous_chel_id)
 
-    def test_unknown_entry_direction_screen_shows_three_public_choices(self):
+    def test_unknown_entry_direction_screen_shows_four_public_choices(self):
         project_root = Path(__file__).resolve().parents[1]
         index = (project_root / 'index.html').read_text(encoding='utf-8')
         script = (project_root / 'static' / 'app.js').read_text(encoding='utf-8')
@@ -109,6 +109,7 @@ class IkpAccessTests(unittest.TestCase):
         self.assertNotIn('data-entry-route="masterclass"', index)
         self.assertIn('data-entry-route="medical_exam"', index)
         self.assertIn('data-entry-route="results"', index)
+        self.assertIn('data-entry-route="psychology"', index)
         self.assertIn('data-entry-route="other"', index)
         self.assertLess(
             index.index('data-entry-route="medical_exam"'),
@@ -116,6 +117,10 @@ class IkpAccessTests(unittest.TestCase):
         )
         self.assertLess(
             index.index('data-entry-route="results"'),
+            index.index('data-entry-route="psychology"'),
+        )
+        self.assertLess(
+            index.index('data-entry-route="psychology"'),
             index.index('data-entry-route="other"'),
         )
         self.assertIn('Чем мы можем вам помочь?', index)
@@ -139,6 +144,9 @@ class IkpAccessTests(unittest.TestCase):
             script.index("showEntryDirection();\n      return;", script.index("&& splitterMedicalExamEntry")),
         )
         self.assertIn('.entry-direction-options', styles)
+        self.assertIn('.entry-direction-screen { width:100%; height:100%; min-height:0; overflow-x:hidden; overflow-y:auto;', styles)
+        self.assertIn('touch-action:pan-y; -webkit-overflow-scrolling:touch;', styles)
+        self.assertIn('.entry-direction-return.inline-return { position:static; width:100%;', styles)
         self.assertIn('if path == "/api/entry-route":', main)
 
     def test_masterclass_practices_are_a_real_downloadable_pdf(self):
@@ -191,7 +199,8 @@ class IkpAccessTests(unittest.TestCase):
             self.assertEqual(greeting, db.MASTERCLASS_PSYCHOLOGY_WELCOME)
             self.assertIn('Я Вита — ИИ-помощник команды психологов', greeting)
             self.assertIn('Я не человек и не ставлю диагнозов', greeting)
-            self.assertIn('первая 30-минутная сессия бесплатна', greeting)
+            self.assertIn('оплатить 60-минутную встречу', greeting)
+            self.assertNotIn('бесплатна', greeting)
             self.assertNotIn('по видео', greeting)
             self.assertIn('мысли причинить себе вред', greeting)
             self.assertTrue(db.current_masterclass_access()['psychology_chat_started'])
@@ -644,12 +653,24 @@ class IkpAccessTests(unittest.TestCase):
             conversation = db.create_or_get_masterclass_psychology_conversation()
 
             initial = db.psychology_session_summary(conversation['id'])
-            self.assertTrue(initial['free_available'])
+            self.assertFalse(initial['free_available'])
             self.assertEqual(initial['total_started'], 0)
             self.assertEqual(initial['remaining_paid'], 0)
 
+            with self.assertRaisesRegex(ValueError, 'Сначала оплатите'):
+                db.request_psychology_session(conversation['id'])
+            initial_order = db.create_psychology_session_payment_order(conversation['id'], 1)
+            now = db.utc_now()
+            with db.connection() as connection:
+                connection.execute(
+                    """UPDATE payment_orders SET status='succeeded',paid=1,paid_at=?,updated_at=?
+                       WHERE id=?""",
+                    (now, now, initial_order['id']),
+                )
+                connection.commit()
+
             free_session = db.request_psychology_session(conversation['id'])
-            self.assertEqual(free_session['access_type'], 'free')
+            self.assertEqual(free_session['access_type'], 'paid')
             self.assertEqual(free_session['status'], 'requested')
             self.assertTrue(free_session['created'])
             self.assertRegex(free_session['request_number'], r'^\d{5}$')
@@ -785,7 +806,7 @@ class IkpAccessTests(unittest.TestCase):
             completed = db.psychology_session_summary(conversation['id'])
             self.assertEqual(completed['completed_count'], 1)
             self.assertFalse(completed['free_available'])
-            with self.assertRaisesRegex(ValueError, 'Купите сессию'):
+            with self.assertRaisesRegex(ValueError, 'оплатите 60-минутную сессию'):
                 db.request_psychology_session(conversation['id'])
 
             package = db.psychology_session_package(1)
@@ -823,7 +844,7 @@ class IkpAccessTests(unittest.TestCase):
             self.assertEqual(session_purchase['items'][0]['id'], 'psychology_session')
 
             paid_balance = db.psychology_session_summary(conversation['id'])
-            self.assertEqual(paid_balance['purchased_count'], 1)
+            self.assertEqual(paid_balance['purchased_count'], 2)
             self.assertEqual(paid_balance['remaining_paid'], 1)
             self.assertEqual(db.enqueue_manager_notifications(
                 'psychology_payment_succeeded', conversation['id'],

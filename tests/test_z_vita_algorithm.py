@@ -41,20 +41,30 @@ class VitaAlgorithmTests(unittest.TestCase):
             pinned=True,
         )
 
+    def fund_chat(self, chat):
+        order = db.create_psychology_session_payment_order(chat["id"])
+        now = db.utc_now()
+        with db.connection() as conn:
+            conn.execute(
+                """UPDATE payment_orders SET status='succeeded',paid=1,paid_at=?,updated_at=?
+                   WHERE id=?""",
+                (now, now, order["id"]),
+            )
+            conn.commit()
+        return order
+
     def test_canonical_welcome_identifies_vita_and_explains_safety(self):
         greeting = db.MASTERCLASS_PSYCHOLOGY_WELCOME
         self.assertIn("Я Вита — ИИ-помощник команды психологов", greeting)
         self.assertIn("Я не человек и не ставлю диагнозов", greeting)
-        self.assertIn("первая 30-минутная сессия бесплатна", greeting)
+        self.assertIn("оплатить 60-минутную встречу", greeting)
+        self.assertNotIn("бесплатна", greeting)
         self.assertNotIn("по видео", greeting)
         self.assertNotIn("живым психологом", greeting)
         self.assertIn("мысли причинить себе вред", greeting)
 
     def test_vita_does_not_promise_a_session_format(self):
-        self.assertIn(
-            "Бесплатная и\n  платная сессии могут проходить в любом формате",
-            MASTERCLASS_PSYCHOLOGY_CHAT,
-        )
+        self.assertIn("Сессия может проходить в\n  любом формате", MASTERCLASS_PSYCHOLOGY_CHAT)
         self.assertIn(
             "Не обещай заранее видео, созвон, переписку\n  или очную встречу",
             MASTERCLASS_PSYCHOLOGY_CHAT,
@@ -86,7 +96,67 @@ class VitaAlgorithmTests(unittest.TestCase):
         self.assertEqual(loaded["manifestations"]["body"], "сжимает грудь")
         self.assertEqual(loaded["techniques_used"][0]["before"], 8)
         self.assertEqual(loaded["message_index"], 1)
-        self.assertTrue(loaded["free_session_available"])
+        self.assertFalse(loaded["free_session_available"])
+
+    def test_public_psychology_entry_saves_profile_problem_and_navigation_controls(self):
+        db.ensure_user(db.current_chel_id())
+        db.set_entry_route("psychology")
+        profile = db.save_profile({
+            "preferred_name": "Анна", "sex": "female", "age": 36,
+        })
+        chat = db.create_or_get_masterclass_psychology_conversation()
+        updated = db.record_psychology_entry_intake(chat["id"], "тревога и усталость")
+        messages = db.list_messages(chat["id"])
+        intake = next(
+            item for item in messages
+            if item["metadata"].get("action") == "psychology_entry_intake"
+        )
+        state = db.get_psychology_dialog_state(chat["id"])
+        self.assertEqual(profile["preferred_name"], "Анна")
+        self.assertEqual(updated["dialog_type"], "masterclass_psychology")
+        self.assertIn("тревога и усталость", intake["content"])
+        self.assertEqual(
+            messages[-1]["metadata"]["action"], "psychology_entry_acknowledgement",
+        )
+        self.assertEqual(state["client_quote"], "тревога и усталость")
+        intake_count = sum(
+            item["metadata"].get("action") == "psychology_entry_intake"
+            for item in messages
+        )
+        db.record_psychology_entry_intake(chat["id"], "")
+        messages_without_topic = db.list_messages(chat["id"])
+        self.assertEqual(
+            sum(
+                item["metadata"].get("action") == "psychology_entry_intake"
+                for item in messages_without_topic
+            ),
+            intake_count,
+        )
+        self.assertIn(
+            "что вам хотелось бы обсудить",
+            messages_without_topic[-1]["content"],
+        )
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "index.html").read_text(encoding="utf-8")
+        script = (root / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data-entry-route="psychology"', html)
+        self.assertIn('id="psychologyEntryForm"', html)
+        self.assertIn('в двух словах (необязательно)', html)
+        self.assertNotIn('id="psychologyEntryProblem" name="problem" rows="4" maxlength="500" placeholder="Например: тревога, усталость, сложности в отношениях" required', html)
+        self.assertIn('id="entryDirectionReturn"', html)
+        self.assertIn('<span aria-hidden="true">←</span> Назад', html)
+        self.assertIn("returnToPreviousEntryScreen", script)
+        self.assertIn("clickCurrentScreenBackAction", script)
+        self.assertIn("state.processing = false;", script)
+        self.assertIn("if (mainWasInitialized) await openConversation(conversationId);", script)
+        self.assertIn("$('#psychologyEntryScreen').classList.add('hidden');", script)
+        self.assertIn("state.identity = identity;", script)
+        self.assertIn("setEntryDirectionReturn(true);", script)
+        self.assertIn("setEntryDirectionReturn(false);", script)
+        self.assertIn(
+            "$('#entryDirectionScreen').classList.add('hidden');\n  setEntryDirectionReturn(false);\n  $('#appShell').classList.remove('hidden');",
+            script,
+        )
 
     def test_state_normalizer_bounds_scores_and_keeps_required_shape(self):
         state = normalize_psychology_dialog_state({
@@ -206,6 +276,7 @@ class VitaAlgorithmTests(unittest.TestCase):
             }],
             "consent_summary": True,
         })
+        self.fund_chat(chat)
         session = db.request_psychology_session(chat["id"])
         now = db.utc_now()
         with db.connection() as conn:
