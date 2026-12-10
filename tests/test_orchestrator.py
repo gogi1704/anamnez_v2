@@ -35,7 +35,7 @@ from backend.lab_result_valuation import (  # noqa: E402
 )
 from backend.llm import LLMProviderError, LLMService  # noqa: E402
 from backend.health_passport import build_health_passport_pdf  # noqa: E402
-from backend.main import ConsiliumHandler, _fulfill_consultation_payment, _lab_result_analytics_event, _local_masterclass_test_url, _normalize_health_passport, _psychology_crisis_detected, _psychology_offer_url, _result_entry_can_start, admin_token_valid  # noqa: E402
+from backend.main import ConsiliumHandler, _fulfill_consultation_payment, _lab_result_analytics_event, _local_masterclass_test_url, _manager_lab_results_payload, _normalize_health_passport, _psychology_crisis_detected, _psychology_offer_url, _result_entry_can_start, admin_token_valid  # noqa: E402
 from backend.orchestrator import ConversationOrchestrator  # noqa: E402
 from backend.onboarding import (  # noqa: E402
     EXAMINATION_UPGRADE_PAIRS, TEST_CATALOG, effective_examination_price, online_examination_price, examination_recommendation_copy,
@@ -2429,6 +2429,84 @@ class OrchestratorTests(unittest.TestCase):
             "lab_results_not_found", "lab_results_error",
         }.issubset(analytics.ALLOWED_EVENTS))
 
+    def test_manager_lab_results_payload_resolves_live_documents(self):
+        detail = {
+            "lab": {
+                "tube_number": "MED-STAFF-42",
+                "documents": [{
+                    "title": "Сохранённый документ",
+                    "url": "https://example.test/old.pdf",
+                }],
+            },
+        }
+        with patch(
+            "backend.main.lookup_lab_results",
+            return_value=LabResult(
+                "MED-STAFF-42", "found",
+                ("https://example.test/old.pdf", "https://example.test/new.pdf"),
+            ),
+        ):
+            payload = _manager_lab_results_payload(detail)
+
+        self.assertEqual(payload["status"], "found")
+        self.assertEqual(payload["tube_number"], "MED-STAFF-42")
+        self.assertEqual(
+            [item["url"] for item in payload["documents"]],
+            ["https://example.test/old.pdf", "https://example.test/new.pdf"],
+        )
+
+    def test_manager_lab_results_route_is_available_to_doctor(self):
+        class FakeHandler:
+            path = "/api/manager/conversations/conversation-1/lab-results"
+            response = None
+
+            def _manager_authorized(self):
+                return {"id": 7, "display_name": "Врач", "role": "doctor"}
+
+            def _json(self, status, payload):
+                self.response = (status, payload)
+                return self.response
+
+        handler = FakeHandler()
+        detail = {"lab": {"tube_number": "MED-DOCTOR", "documents": []}}
+        with (
+            patch(
+                "backend.main.db.manager_conversation_detail",
+                return_value=detail,
+            ) as conversation_detail,
+            patch(
+                "backend.main.lookup_lab_results",
+                return_value=LabResult(
+                    "MED-DOCTOR", "found", ("https://example.test/doctor.pdf",),
+                ),
+            ),
+        ):
+            ConsiliumHandler.do_GET(handler)
+
+        self.assertEqual(handler.response[0], 200)
+        self.assertEqual(handler.response[1]["status"], "found")
+        self.assertEqual(
+            handler.response[1]["documents"][0]["url"],
+            "https://example.test/doctor.pdf",
+        )
+        conversation_detail.assert_called_once_with("conversation-1", "doctor")
+
+    def test_manager_lab_results_route_rejects_psychologist(self):
+        class FakeHandler:
+            path = "/api/manager/conversations/conversation-1/lab-results"
+            response = None
+
+            def _manager_authorized(self):
+                return {"id": 8, "display_name": "Психолог", "role": "psychologist"}
+
+            def _json(self, status, payload):
+                self.response = (status, payload)
+                return self.response
+
+        handler = FakeHandler()
+        ConsiliumHandler.do_GET(handler)
+        self.assertEqual(handler.response[0], 403)
+
     def test_text_results_request_asks_for_tube_without_calling_ai(self):
         chel_id = "chel_lab_without_tube"
         db.ensure_user(chel_id)
@@ -4333,6 +4411,9 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("/api/manager/me", manager_script)
         self.assertNotIn("ADMIN_DASHBOARD_TOKEN", manager_script)
         self.assertIn("/api/manager/conversations/", manager_script)
+        self.assertIn("/lab-results", manager_script)
+        self.assertIn("Открыть результаты", manager_script)
+        self.assertIn("['manager', 'doctor']", manager_script)
         self.assertIn("/read", manager_script)
         self.assertIn("unread_user_messages", manager_script)
         self.assertIn("detailRequestVersion", manager_script)
@@ -4858,7 +4939,7 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("controllerchange", script)
         self.assertIn("url.pathname.startsWith('/api/')", worker)
         self.assertIn("url.pathname.startsWith('/auth/')", worker)
-        self.assertIn("consilium-shell-v232", worker)
+        self.assertIn("consilium-shell-v233", worker)
         self.assertIn("fetch(request)", worker)
         self.assertIn("/static/styles.css?v=20261209-psychology-chat-open-v72", index)
         self.assertIn("/static/rich-text.2bf1f5fab764.css", index)

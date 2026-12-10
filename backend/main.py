@@ -277,6 +277,47 @@ def _lab_result_analytics_event(status: str) -> str:
     }.get(str(status or ""), "lab_results_error")
 
 
+def _manager_lab_results_payload(detail: dict) -> dict:
+    """Resolve live check-up documents for an authorized staff user card."""
+    lab = detail.get("lab") if isinstance(detail.get("lab"), dict) else {}
+    tube_number = str(lab.get("tube_number") or "").strip()
+    existing_documents = list(lab.get("documents") or [])
+    payload = {
+        "tube_number": tube_number,
+        "status": "tube_required" if not tube_number else "not_found",
+        "documents": existing_documents,
+    }
+    if not tube_number:
+        return payload
+    try:
+        result = lookup_lab_results(tube_number).to_dict()
+    except ValueError as exc:
+        payload.update({"status": "invalid_tube", "detail": str(exc)})
+        return payload
+    except LabResultsUnavailable:
+        payload.update({
+            "status": "unavailable",
+            "detail": "Сервис результатов временно недоступен",
+        })
+        return payload
+
+    documents: list[dict] = []
+    seen_urls: set[str] = set()
+    for document in [*existing_documents, *(result.get("documents") or [])]:
+        if not isinstance(document, dict):
+            continue
+        url = str(document.get("url") or "").strip()
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        documents.append(document)
+    payload.update({
+        "status": str(result.get("status") or "not_found"),
+        "documents": documents,
+    })
+    return payload
+
+
 def _result_entry_can_start(onboarding: dict) -> bool:
     """Do not let /result replace an already active standard questionnaire."""
     status = str(onboarding.get("status") or "appearance")
@@ -914,7 +955,20 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                     ))
                 except (ValueError, TypeError) as exc:
                     return self._json(422, {"detail": str(exc)})
-            conversation_id = path.removeprefix("/api/manager/conversations/").strip("/")
+            suffix = path.removeprefix("/api/manager/conversations/").strip("/")
+            if suffix.endswith("/lab-results"):
+                conversation_id = suffix.removesuffix("/lab-results").strip("/")
+                if manager.get("role", "manager") not in {"manager", "doctor"}:
+                    return self._json(403, {
+                        "detail": "Результаты доступны только менеджеру или врачу",
+                    })
+                detail = db.manager_conversation_detail(
+                    conversation_id, manager.get("role", "manager"),
+                )
+                if not detail:
+                    return self._json(404, {"detail": "Диалог не найден"})
+                return self._json(200, _manager_lab_results_payload(detail))
+            conversation_id = suffix
             if conversation_id and "/" not in conversation_id:
                 detail = db.manager_conversation_detail(
                     conversation_id, manager.get("role", "manager"),

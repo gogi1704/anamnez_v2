@@ -1,4 +1,4 @@
-const CACHE_NAME = 'consilium-shell-v232';
+const CACHE_NAME = 'consilium-shell-v233';
 const ASSET_VERSION = '20261209-psychology-chat-open-v72';
 const APP_SHELL = [
   '/',

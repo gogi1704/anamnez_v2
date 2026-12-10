@@ -397,6 +397,9 @@ async function loadDetail(force = false) {
     renderHeader();
     if (force || nextLast !== previousLast) renderMessages();
     if (force || modeChanged) renderUserDetails();
+    if (force && ['manager', 'doctor'].includes(state.manager?.role)) {
+      loadManagerLabResults(selectedId);
+    }
     if (nextLast > state.lastMarkedReadId) {
       const openedConversationId = detail.conversation.id;
       await api(`/api/manager/conversations/${encodeURIComponent(openedConversationId)}/read`, {
@@ -411,6 +414,30 @@ async function loadDetail(force = false) {
     toast(error.message, true);
   } finally {
     if (requestVersion === state.detailRequestVersion) state.detailLoading = false;
+  }
+}
+
+async function loadManagerLabResults(conversationId) {
+  if (!conversationId || state.selectedId !== conversationId || !state.detail) return;
+  const tubeNumber = String(state.detail.lab?.tube_number || '').trim();
+  if (!tubeNumber) return;
+  state.detail.lab = {...state.detail.lab, status:'loading'};
+  renderUserDetails();
+  try {
+    const result = await api(
+      `/api/manager/conversations/${encodeURIComponent(conversationId)}/lab-results`,
+    );
+    if (state.selectedId !== conversationId || !state.detail) return;
+    state.detail.lab = {...state.detail.lab, ...result};
+    renderUserDetails();
+  } catch (error) {
+    if (state.selectedId !== conversationId || !state.detail) return;
+    state.detail.lab = {
+      ...state.detail.lab,
+      status:'unavailable',
+      detail:error.message,
+    };
+    renderUserDetails();
   }
 }
 
@@ -740,12 +767,19 @@ function renderUserDetails() {
   const examNames = selectedTestNames.map(escapeHtml).join(', ');
   const docs = (lab.documents || []).map(item => {
     const url = safeUrl(item.url);
-    return url ? `<div class="stack-item"><strong>${escapeHtml(item.title || 'Результат анализа')}</strong><a href="${escapeHtml(url)}" target="_blank" rel="noopener">Открыть документ</a></div>` : '';
+    return url ? `<div class="stack-item lab-result-document"><strong>${escapeHtml(item.title || 'Результат анализа')}</strong><a class="lab-result-open" href="${escapeHtml(url)}" target="_blank" rel="noopener">Открыть результаты</a></div>` : '';
   }).join('');
+  const labStatus = {
+    loading:'Проверяем наличие документов…',
+    processing:'Результаты ещё обрабатываются — документа пока нет.',
+    not_found:'По этому номеру пробирки документы пока не найдены.',
+    invalid_tube:'Не удалось проверить этот номер пробирки.',
+    unavailable:'Сервис результатов сейчас недоступен. Попробуйте открыть карточку позже.',
+  }[lab.status] || '';
   const interpretations = (lab.interpretations || []).map(item =>
     `<div class="stack-item interpretation-item"><strong>Расшифровка ${escapeHtml(item.scope_key)}</strong>${richText(item.interpretation)}</div>`).join('');
   $('#labDetails').innerHTML = `<div class="stack-item"><strong>Номер пробирки</strong>${escapeHtml(lab.tube_number || 'Не указан')}</div>
-    <div class="stack-item"><strong>Выбранные обследования</strong>${examNames || 'Не выбраны'}</div>${docs}${interpretations}`;
+    <div class="stack-item"><strong>Выбранные обследования</strong>${examNames || 'Не выбраны'}</div>${docs}${labStatus && !docs ? `<div class="stack-item lab-result-status">${escapeHtml(labStatus)}</div>` : ''}${interpretations}`;
   $('#memoryDetails').innerHTML = memories.length ? memories.map(item =>
     `<div class="stack-item"><strong>${escapeHtml(item.category)}</strong>${escapeHtml(item.content)}</div>`).join('')
     : '<span class="empty-detail">Сохранённых фактов нет</span>';
