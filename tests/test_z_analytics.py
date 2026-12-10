@@ -755,60 +755,35 @@ class AnalyticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ветка"):
             analytics.metric2_report("30", flow="unknown")
 
-    def test_metric2_experiment_flow_scopes_to_marketer_cohort(self):
+    def test_metric2_rejects_retired_marketer_flows(self):
+        for flow in ("experiment", "marketer_b", "marketer_c"):
+            with self.assertRaisesRegex(ValueError, "ветка"):
+                analytics.metric2_report("30", flow=flow)
+
         main_conn = sqlite3.connect(settings.database_path)
         try:
             main_conn.executescript("""
                 CREATE TABLE experiment_settings (
                     id INTEGER PRIMARY KEY, experiment_key TEXT NOT NULL
                 );
-                INSERT INTO experiment_settings (id, experiment_key) VALUES (1, 'marketer_funnel_2026');
+                INSERT INTO experiment_settings (id, experiment_key)
+                VALUES (1, 'legacy_marketer');
                 CREATE TABLE experiment_assignments (
                     experiment_key TEXT NOT NULL, chel_id TEXT NOT NULL, variant TEXT NOT NULL
                 );
-                CREATE TABLE marketer_variant_assignments (
-                    experiment_key TEXT NOT NULL, chel_id TEXT NOT NULL, variant TEXT NOT NULL
-                );
+                INSERT INTO experiment_assignments
+                    (experiment_key,chel_id,variant)
+                VALUES ('legacy_marketer','CHEL-LEGACY-MARKETER','marketer');
             """)
-            main_conn.executemany(
-                "INSERT INTO experiment_assignments (experiment_key,chel_id,variant) VALUES (?,?,?)",
-                [
-                    ("marketer_funnel_2026", "CHEL-MARKETER-BRANCH", "marketer"),
-                    ("marketer_funnel_2026", "CHEL-CONTROL-BRANCH", "control"),
-                ],
-            )
-            main_conn.commit()
-            main_conn.executemany(
-                "INSERT INTO marketer_variant_assignments (experiment_key,chel_id,variant) VALUES (?,?,?)",
-                [
-                    ("marketer_funnel_2026", "CHEL-MARKETER-BRANCH", "c"),
-                ],
-            )
             main_conn.commit()
         finally:
             main_conn.close()
-
-        analytics.record_events("CHEL-MARKETER-BRANCH", [
-            {"event_id": "exp-marketer-welcome", "session_id": "exp-marketer-session", "event_name": "onboarding_screen_viewed", "properties": {"screen": "welcome", "context": "onboarding"}},
-            {"event_id": "exp-marketer-register", "session_id": "exp-marketer-session", "event_name": "onboarding_screen_viewed", "properties": {"screen": "registration", "previous_screen": "welcome", "context": "onboarding"}},
-        ])
-        analytics.record_events("CHEL-CONTROL-BRANCH", [
-            {"event_id": "exp-control-welcome", "session_id": "exp-control-session", "event_name": "onboarding_screen_viewed", "properties": {"screen": "welcome", "context": "onboarding"}},
-        ])
-
-        report = analytics.metric2_report("30", flow="experiment")
-        self.assertEqual(report["flow"], "experiment")
-        self.assertEqual(report["flow_label"], "Новое предложение marketer")
-        self.assertEqual(report["summary"]["start_users"], 1)
-        self.assertIn("welcome", {item["id"] for item in report["screens"]})
-        self.assertNotIn("result_welcome", {item["id"] for item in report["screens"]})
-
-        marketer_c = analytics.metric2_report("30", flow="marketer_c")
-        self.assertEqual(marketer_c["flow_label"], "Ветка marketer C")
-        self.assertEqual(marketer_c["summary"]["start_users"], 1)
-        self.assertIn("questionnaire_processing", {item["id"] for item in marketer_c["screens"]})
-        self.assertIn("questionnaire_results", {item["id"] for item in marketer_c["screens"]})
-
+        analytics.record_events("CHEL-LEGACY-MARKETER", [{
+            "event_id": "legacy-marketer-welcome",
+            "session_id": "legacy-marketer-session",
+            "event_name": "onboarding_screen_viewed",
+            "properties": {"screen": "welcome", "context": "onboarding"},
+        }])
         standard = analytics.metric2_report("30", flow="standard")
         self.assertEqual(standard["summary"]["start_users"], 1)
 

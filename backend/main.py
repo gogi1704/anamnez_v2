@@ -355,18 +355,12 @@ def ikp_token_valid(authorization: str) -> bool:
 
 
 def resolve_metrika_counter_id(variant: str, main_counter: str, marketer_counter: str) -> str:
-    """Route the control and marketer funnels to different counters.
+    """Return the only active Yandex Metrika counter.
 
-    The existing/control funnel always keeps the main counter.  Only the
-    marketer funnel uses its dedicated counter.  A missing marketer counter
-    disables Yandex tracking for that variant instead of contaminating the
-    control counter with marketer sessions.
+    ``variant`` and ``marketer_counter`` remain in the signature for backward
+    compatibility with older callers, but traffic is no longer split.
     """
-    main_counter = str(main_counter or "")
-    marketer_counter = str(marketer_counter or "")
-    if variant == "marketer":
-        return marketer_counter if marketer_counter.isdigit() else ""
-    return main_counter
+    return str(main_counter or "")
 
 
 def _ikp_access_token(source_key: str) -> str:
@@ -543,23 +537,10 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
             )
         if path == "/api/public-config":
             self._ensure_user_context()
-            public_query = parse_qs(parsed.query)
-            preview_variant = public_query.get("preview_funnel", [""])[0]
-            preview_marketer_variant = public_query.get("preview_marketer_variant", [""])[0]
-            experiment = (
-                db.experiment_preview_assignment(preview_variant, preview_marketer_variant)
-                if preview_variant in ("marketer", "control")
-                else db.current_experiment_assignment()
-            )
-            counter_id = "" if db.current_user_is_ikp() else resolve_metrika_counter_id(
-                experiment.get("variant", ""),
-                settings.yandex_metrika_counter_id,
-                settings.yandex_metrika_marketer_counter_id,
-            )
-            dedicated_marketer_counter = bool(
-                experiment.get("variant") == "marketer"
-                and settings.yandex_metrika_marketer_counter_id.isdigit()
-                and counter_id == settings.yandex_metrika_marketer_counter_id
+            experiment = db.current_experiment_assignment()
+            counter_id = (
+                "" if db.current_user_is_ikp()
+                else settings.yandex_metrika_counter_id
             )
             psychology_offer_url = _psychology_offer_url()
             personal_data_policy_url = _public_https_url(
@@ -568,10 +549,8 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
             psychology_test_payment = False
             return self._json(200, {
                 "yandex_metrika_counter_id": counter_id if counter_id.isdigit() else "",
-                "yandex_metrika_marketer_counter_active": dedicated_marketer_counter,
                 "experiment": experiment,
                 "is_test": bool(db.is_test_user() or experiment.get("preview")),
-                "marketer_examination_texts": db.admin_marketer_examination_texts(),
                 "online_payments_enabled": bool(
                     settings.online_payments_enabled and yookassa.configured()
                 ),
@@ -709,7 +688,6 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
             "/api/admin/dashboard", "/api/admin/table", "/api/admin/ai-costs",
             "/api/admin/analytics", "/api/admin/retention", "/api/admin/metric2",
             "/api/admin/service-results",
-            "/api/admin/experiments",
             "/api/admin/content-texts",
             "/api/admin/assistant-personality",
             "/api/admin/ikp",
@@ -796,16 +774,6 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                     return self._json(202, {"status": "building", "retry_after_ms": 1500})
                 except analytics.ReportBuildFailed as exc:
                     return self._json(503, {"detail": f"Не удалось рассчитать отчёт: {exc}"})
-                except (ValueError, TypeError) as exc:
-                    return self._json(422, {"detail": str(exc)})
-            if path == "/api/admin/experiments":
-                query = parse_qs(parsed.query)
-                try:
-                    report = db.admin_experiment_report(query.get("period", ["30"])[0])
-                    report["yandex_marketer_counter_configured"] = bool(
-                        settings.yandex_metrika_marketer_counter_id.isdigit()
-                    )
-                    return self._json(200, report)
                 except (ValueError, TypeError) as exc:
                     return self._json(422, {"detail": str(exc)})
             if path == "/api/admin/content-texts":
@@ -2610,16 +2578,6 @@ class ConsiliumHandler(BaseHTTPRequestHandler):
                 return self._json(200, profile)
             except (ValueError, TypeError) as exc:
                 return self._json(422, {"detail": str(exc)})
-        if path == "/api/admin/experiments/settings":
-            if not self._admin_authorized():
-                return
-            try:
-                payload = self._read_json(max_bytes=16_000)
-                return self._json(200, {
-                    "settings": db.admin_update_experiment_settings(payload),
-                })
-            except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-                return self._json(422, {"detail": str(exc)})
         if path == "/api/admin/assistant-personality":
             if not self._admin_authorized():
                 return
@@ -4015,10 +3973,7 @@ small{{display:block;color:#82918c;text-align:center;margin-top:18px}}
             self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        metrika_configured = (
-            settings.yandex_metrika_counter_id.isdigit()
-            or settings.yandex_metrika_marketer_counter_id.isdigit()
-        )
+        metrika_configured = settings.yandex_metrika_counter_id.isdigit()
         metrika_sources = (
             " https://mc.yandex.ru https://mc.yandex.com https://mc.webvisor.com "
             "https://mc.webvisor.org https://yastatic.net wss://mc.yandex.ru "

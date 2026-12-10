@@ -2,7 +2,7 @@
   'use strict';
 
   const safeGoals = new Set([
-    'experiment_assigned', 'welcome_continue', 'registration_max', 'registration_telegram',
+    'welcome_continue', 'registration_max', 'registration_telegram',
     'registration_anonymous', 'font_size_selected', 'questionnaire_started',
     'questionnaire_completed', 'exam_offer_viewed', 'exam_options_opened',
     'exam_selection_completed', 'payment_viewed', 'payment_online', 'payment_at_exam',
@@ -20,7 +20,6 @@
   ]);
   let counterId = null;
   let counterReady = false;
-  let experiment = null;
   const pendingGoals = [];
   const pendingParams = [];
 
@@ -53,24 +52,9 @@
     ].forEach(selector => markElements(root, selector, 'ym-show-content'));
   }
 
-  function safeExperimentParams(goal, details = {}) {
-    if (!experiment?.enabled || !['control','marketer'].includes(experiment.variant)) return null;
-    return {
-      experiment: {
-        key:String(experiment.key || '').slice(0,50),
-        variant:String(experiment.variant || '').slice(0,20),
-        marketer_variant:String(experiment.marketer_variant || '').slice(0,8),
-        version:String(experiment.version || '').slice(0,40),
-        event:String(goal || '').slice(0,80),
-        screen:String(details.screen || '').slice(0,80),
-        action:String(details.action || '').slice(0,80),
-      },
-    };
-  }
-
   function safeOfferParams(details = {}) {
     const allowed = {
-      variant:40, marketer_variant:8, sex:20, age_group:20, pressure:40, sugar:40,
+      sex:20, age_group:20, pressure:40, sugar:40,
       smoking:40, complaints:8, is_test:8, recommended_package:80,
       rule_id:8, package:80, selected:8, source:20, packages:400,
     };
@@ -94,11 +78,6 @@
     }
     const offerParams = safeOfferParams(details);
     window.ym(counterId, 'reachGoal', goal, offerParams);
-    const params = safeExperimentParams(goal, details);
-    const prefix = String(experiment?.yandex_goal_prefix || 'consilium_marketer');
-    if (params && experiment?.yandex_enabled && /^[a-z][a-z0-9_-]{2,39}$/.test(prefix)) {
-      window.ym(counterId, 'reachGoal', `${prefix}_event`, params);
-    }
   }
 
   window.consiliumMetrikaGoal = sendGoal;
@@ -139,8 +118,6 @@
         });
         window.ym(counterId, 'hit', `${location.origin}${location.pathname}`);
         counterReady = true;
-        const experimentParams = safeExperimentParams('visit');
-        if (experimentParams) window.ym(counterId, 'params', experimentParams);
         while (pendingGoals.length) {
           const pending = pendingGoals.shift();
           sendGoal(pending.goal, pending.details);
@@ -153,18 +130,12 @@
   }
 
   const publicConfigUrl = new URL('/api/public-config', location.origin);
-  const previewFunnel = new URLSearchParams(location.search).get('preview_funnel');
-  if (previewFunnel) publicConfigUrl.searchParams.set('preview_funnel', previewFunnel);
-  const previewMarketerVariant = new URLSearchParams(location.search).get('preview_marketer_variant');
-  if (previewMarketerVariant) publicConfigUrl.searchParams.set('preview_marketer_variant', previewMarketerVariant);
   fetch(publicConfigUrl, { credentials: 'same-origin', cache: 'no-store' })
     .then(response => response.ok ? response.json() : {})
     .then(config => {
       const rawId = String(config.yandex_metrika_counter_id || '');
       if (!/^\d{5,12}$/.test(rawId)) return;
       counterId = Number(rawId);
-      experiment = config.experiment && typeof config.experiment === 'object'
-        ? config.experiment : null;
       loadCounter();
     })
     .catch(() => {});

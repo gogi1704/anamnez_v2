@@ -1727,66 +1727,41 @@ function renderMetric2(data) {
   latestMetric2Data = data;
   $('#metric2AdminView').classList.remove('awaiting-period');
   $('#metric2PeriodPrompt').classList.add('hidden');
-  metric2ActiveFlow = ['result','experiment','marketer_b','marketer_c','reoffer','masterclass'].includes(data.flow) ? data.flow : 'standard';
+  metric2ActiveFlow = ['result','reoffer','masterclass'].includes(data.flow) ? data.flow : 'standard';
   const resultFlow = metric2ActiveFlow === 'result';
-  const marketerBFlow = ['experiment','marketer_b'].includes(metric2ActiveFlow);
-  const marketerCFlow = metric2ActiveFlow === 'marketer_c';
-  const experimentFlow = marketerBFlow || marketerCFlow;
   const reofferFlow = metric2ActiveFlow === 'reoffer';
   const masterclassFlow = metric2ActiveFlow === 'masterclass';
-  const standardFlow = !resultFlow && !experimentFlow && !reofferFlow && !masterclassFlow;
-  $('#metric2StandardFlow').classList.toggle('active', !resultFlow && !experimentFlow && !reofferFlow && !masterclassFlow);
-  $('#metric2StandardFlow').setAttribute('aria-selected', String(!resultFlow && !experimentFlow && !reofferFlow && !masterclassFlow));
+  const standardFlow = !resultFlow && !reofferFlow && !masterclassFlow;
+  $('#metric2StandardFlow').classList.toggle('active', standardFlow);
+  $('#metric2StandardFlow').setAttribute('aria-selected', String(standardFlow));
   $('#metric2ResultFlow').classList.toggle('active', resultFlow);
   $('#metric2ResultFlow').setAttribute('aria-selected', String(resultFlow));
-  $('#metric2ExperimentFlow').classList.toggle('active', marketerBFlow);
-  $('#metric2ExperimentFlow').setAttribute('aria-selected', String(marketerBFlow));
-  $('#metric2MarketerCFlow').classList.toggle('active', marketerCFlow);
-  $('#metric2MarketerCFlow').setAttribute('aria-selected', String(marketerCFlow));
   $('#metric2ReofferFlow').classList.toggle('active', reofferFlow);
   $('#metric2ReofferFlow').setAttribute('aria-selected', String(reofferFlow));
   $('#metric2MasterclassFlow').classList.toggle('active', masterclassFlow);
   $('#metric2MasterclassFlow').setAttribute('aria-selected', String(masterclassFlow));
   $('#metric2StandardTestNote').classList.toggle('hidden', !standardFlow);
-  $('#metric2ExperimentNote').classList.toggle('hidden', !experimentFlow);
   $('#metric2ReofferDiagnostics').classList.toggle('hidden', !reofferFlow);
   $('#metric2MasterclassStats').classList.toggle('hidden', !masterclassFlow);
   $('#metric2MasterclassTestNote').classList.toggle('hidden', !masterclassFlow);
   if (standardFlow) {
-    const link = `${location.origin}/?preview_funnel=control`;
+    const link = `${location.origin}/`;
     $('#metric2StandardTestLink').textContent = link;
     $('#metric2StandardTestLink').dataset.link = link;
     $('#metric2StandardTestLinkOpen').href = link;
   }
-  if (experimentFlow) {
-    const link = `${location.origin}/?preview_funnel=marketer&preview_marketer_variant=${marketerCFlow ? 'c' : 'b'}`;
-    $('#metric2ExperimentLink').textContent = link;
-    $('#metric2ExperimentLink').dataset.link = link;
-    $('#metric2ExperimentLinkOpen').href = link;
-    $('#metric2ExperimentLinkOpen').textContent = marketerCFlow ? 'Открыть тестовую ветку C' : 'Открыть тестовую ветку B';
-    $('#metric2ExperimentLinkTitle').textContent = marketerCFlow
-      ? 'Тестовая ссылка новой ветки C'
-      : 'Тестовая ссылка текущей ветки B';
-    $('#metric2ExperimentLinkDescription').textContent = marketerCFlow
-      ? 'Открывает новый экран результатов анкеты и следующий за ним выбор анализов. Ссылка обходит распределение 50/50 и не меняет закреплённый вариант пользователя.'
-      : 'Открывает текущую ветку маркетолога B. Ссылка обходит распределение 50/50 и не меняет закреплённый вариант пользователя.';
-  }
-  $('#metric2FlowEyebrow').textContent = resultFlow ? 'Ссылка /result' : masterclassFlow ? 'QR-коды мастер-классов' : marketerCFlow ? 'Ветка маркетолога C' : marketerBFlow ? 'Ветка маркетолога B' : reofferFlow ? 'За день до медосмотра' : 'Обычная ссылка';
-  $('#metric2FlowTitle').textContent = resultFlow ? 'Получение результатов анализов' : masterclassFlow ? 'Посадочная страница мастер-класса' : marketerCFlow ? 'Результаты анкеты и выбор анализов' : marketerBFlow ? 'Текущее предложение marketer' : reofferFlow ? 'Напоминание перед медосмотром' : 'Основной вариант анкеты';
+  $('#metric2FlowEyebrow').textContent = resultFlow ? 'Ссылка /result' : masterclassFlow ? 'QR-коды мастер-классов' : reofferFlow ? 'За день до медосмотра' : 'Обычная ссылка';
+  $('#metric2FlowTitle').textContent = resultFlow ? 'Получение результатов анализов' : masterclassFlow ? 'Посадочная страница мастер-класса' : reofferFlow ? 'Напоминание перед медосмотром' : 'Основной вариант анкеты';
   $('#metric2FlowDescription').textContent = resultFlow
     ? 'Отдельная воронка для пользователей, которые пришли по специальной ссылке за результатами. Обычное анкетирование сюда не входит.'
     : masterclassFlow
     ? 'Отдельная ветка пользователей, которые отсканировали QR-код конкретного предприятия и мастер-класса.'
-    : marketerCFlow
-    ? 'Новый путь C: результаты анкеты, персональный выбор анализов, удержание, оплата и финальный результат. Считаются только закреплённые за C пользователи.'
-    : marketerBFlow
-    ? 'Текущий путь B: предложение чек-апов, экран удержания, выбор оплаты и финальный результат. Считаются только закреплённые за B пользователи.'
     : reofferFlow
     ? 'Все пользователи с медосмотром на следующий день: оплатившие онлайн, выбравшие оплату на месте и пока ничего не выбравшие.'
     : 'Основная воронка новых пользователей: приветствие, регистрация, анкета, обследования и завершение. Переходы по ссылке /result сюда не входят.';
   const summary = $('#metric2Summary');
   const primarySummary = [
-    [resultFlow ? 'Пришли по пути result' : masterclassFlow ? 'Открыли страницу мастер-класса' : experimentFlow ? 'Попали в вариант «маркетолог»' : reofferFlow ? 'Получили напоминание' : 'На первом экране',data.summary?.start_users || 0,'100% — база этой ветки'],
+    [resultFlow ? 'Пришли по пути result' : masterclassFlow ? 'Открыли страницу мастер-класса' : reofferFlow ? 'Получили напоминание' : 'На первом экране',data.summary?.start_users || 0,'100% — база этой ветки'],
     [resultFlow ? 'Получили результат пути' : masterclassFlow ? 'Открыли Консилиум' : 'Дошли до завершения',data.summary?.reached_completion || 0,'уникальных пользователей'],
   ];
   const metricCards = items => items.map(([label,value,note]) => `<article class="analytics-metric"><span>${escapeHtml(label)}</span><strong>${typeof value === 'number' ? Number(value).toLocaleString('ru-RU') : escapeHtml(String(value))}</strong><small>${escapeHtml(note)}</small></article>`).join('');
@@ -1797,15 +1772,6 @@ function renderMetric2(data) {
   summary.innerHTML = masterclassFlow
     ? metricGroup('Вход в мастер-класс','Переход от отдельной страницы мастер-класса к основному приложению.',primarySummary,'entry')
     : metricCards(primarySummary);
-  if (marketerBFlow || marketerCFlow) {
-    const business = data.summary?.marketer_business || {};
-    summary.innerHTML += metricCards([
-      ['Выбрали анализы',business.selected_users || 0,'уникальных пользователей'],
-      ['Сумма выбранного',`${Number(business.selected_amount || 0).toLocaleString('ru-RU')} ₽`,'по текущему прайсу'],
-      ['Успешно оплатили',business.paid_users || 0,'онлайн-плательщиков'],
-      ['Онлайн-выручка',`${Number(business.online_revenue || 0).toLocaleString('ru-RU')} ₽`,'успешные нетестовые оплаты'],
-    ]);
-  }
   if (reofferFlow) {
     const reoffer = data.summary?.reoffer || {};
     const groupNames = {
@@ -1928,7 +1894,7 @@ function renderMetric2(data) {
     stats.innerHTML = `<span class="metric2-stage">${visualBranch ? 'Ответвление · ' : ''}${escapeHtml(screen.stage || '')}</span>${quality}<h3>${escapeHtml(screen.title)}</h3><div class="metric2-reach"><strong>${Number(screen.percent_of_start || 0).toLocaleString('ru-RU')}%</strong><span>от первого экрана</span></div><p><b>${Number(screen.users || 0).toLocaleString('ru-RU')}</b> пользователей · ${comparison}</p>${dropoff}<div class="metric2-reach-track"><i style="width:${Math.min(100,Number(screen.percent_of_start || 0))}%"></i></div><button type="button" data-metric2-screen="${escapeHtml(screen.id)}">Открыть экран и всю статистику →</button>`;
     item.append(sequence,open,stats); root.append(item);
   }
-  if (!(data.screens || []).length) root.innerHTML = `<p class="form-error">Пока нет данных по ветке «${resultFlow ? 'Ссылка result' : experimentFlow ? 'Эксперимент' : 'Обычная ссылка'}»</p>`;
+  if (!(data.screens || []).length) root.innerHTML = `<p class="form-error">Пока нет данных по ветке «${resultFlow ? 'Ссылка result' : masterclassFlow ? 'Мастер-класс' : reofferFlow ? 'Перед медосмотром' : 'Обычная ссылка'}»</p>`;
   fillAnalyticsSelect('#metric2Device',data.filter_options?.devices || [],'Все устройства');
   fillAnalyticsSelect('#metric2Method',data.filter_options?.methods || [],'Все способы');
   fillAnalyticsSelect('#metric2Source',data.filter_options?.sources || [],'Все источники');
@@ -2045,8 +2011,7 @@ function showMetric2PeriodPrompt() {
   $('#metric2Apply').disabled = !selection.selected;
   const selectedTab = {
     standard:'#metric2StandardFlow', result:'#metric2ResultFlow',
-    masterclass:'#metric2MasterclassFlow', marketer_b:'#metric2ExperimentFlow',
-    marketer_c:'#metric2MarketerCFlow', reoffer:'#metric2ReofferFlow',
+    masterclass:'#metric2MasterclassFlow', reoffer:'#metric2ReofferFlow',
   }[metric2ActiveFlow] || '#metric2StandardFlow';
   document.querySelectorAll('.metric2-flow-tabs button').forEach(button => {
     const active = button.matches(selectedTab);
@@ -2059,7 +2024,7 @@ function showMetric2PeriodPrompt() {
 }
 
 async function loadMetric2(flow = metric2ActiveFlow) {
-  metric2ActiveFlow = ['result','experiment','marketer_b','marketer_c','reoffer','masterclass'].includes(flow) ? flow : 'standard';
+  metric2ActiveFlow = ['result','reoffer','masterclass'].includes(flow) ? flow : 'standard';
   closeMetric2Modal();
   const selection = metric2PeriodSelection();
   if (!selection.selected) {
@@ -2068,7 +2033,6 @@ async function loadMetric2(flow = metric2ActiveFlow) {
   }
   const loadingLabel = metric2ActiveFlow === 'result' ? 'Строим путь получения результатов…'
     : metric2ActiveFlow === 'masterclass' ? 'Строим путь мастер-классов…'
-    : ['experiment','marketer_b','marketer_c'].includes(metric2ActiveFlow) ? 'Строим путь воронки маркетолога…'
     : metric2ActiveFlow === 'reoffer' ? 'Строим путь напоминаний перед медосмотром…' : 'Строим обычный стартовый путь…';
   return withPanelLoading('#metric2AdminView', async () => {
     const params = new URLSearchParams({period:selection.period || 'all',flow:metric2ActiveFlow});
@@ -2409,81 +2373,6 @@ async function previewFunnelMonitor() {
   $('#monitorPreview').textContent = JSON.stringify(report,null,2);
   $('#monitorPreviewPanel').classList.remove('hidden');
   showMonitorStatus('Предпросмотр сформирован. Данные ещё не отправлены.');
-}
-
-function showExperimentStatus(message = '', error = false) {
-  const node = $('#experimentStatus');
-  node.textContent = message;
-  node.classList.toggle('error', error);
-}
-
-function fillExperimentSettings(item = {}) {
-  $('#experimentEnabled').checked = Boolean(item.enabled);
-  $('#experimentName').value = item.name || '';
-  $('#experimentKey').value = item.experiment_key || '';
-  $('#experimentPercent').value = Number(item.marketer_percent ?? 25);
-  $('#experimentControlVersion').value = item.control_version || 'main_v1';
-  $('#experimentMarketerVersion').value = item.marketer_version || 'marketer_v1';
-  $('#experimentYandexEnabled').checked = Boolean(item.yandex_enabled);
-  $('#experimentYandexPrefix').value = item.yandex_goal_prefix || 'consilium_marketer';
-  $('#experimentState').textContent = item.enabled ? 'Запущен' : 'Выключен';
-  $('#experimentState').classList.toggle('active',Boolean(item.enabled));
-}
-
-function renderExperimentReport(data) {
-  fillExperimentSettings(data.settings || {});
-  $('#experimentYandexGoal').textContent = data.yandex_goal || 'consilium_marketer_event';
-  $('#experimentCounterStatus').textContent = data.yandex_marketer_counter_configured
-    ? 'Оба варианта A/B пишутся в отдельный маркетинговый счётчик Метрики. В событиях передаётся параметр experiment.variant.'
-    : 'Отдельный счётчик для ветки «маркетолог» не настроен — обе ветки пишутся в общий счётчик, отличить их можно только параметром experiment.variant.';
-  const variants = Object.fromEntries((data.variants || []).map(item => [item.variant,item]));
-  $('#experimentSummary').innerHTML = `
-    <article><span>Всего участников</span><strong>${Number(data.total_users || 0).toLocaleString('ru-RU')}</strong><small>назначены за выбранный период</small></article>
-    <article><span>Основная воронка</span><strong>${Number(variants.control?.users || 0).toLocaleString('ru-RU')}</strong><small>${escapeHtml(variants.control?.version || '')}</small></article>
-    <article><span>Воронка маркетолога</span><strong>${Number(variants.marketer?.users || 0).toLocaleString('ru-RU')}</strong><small>${escapeHtml(variants.marketer?.version || '')}</small></article>`;
-  $('#experimentVariants').innerHTML = (data.variants || []).map(variant => `
-    <section class="experiment-variant">
-      <header><div><b>${escapeHtml(variant.label)}</b><small>${escapeHtml(variant.version)}</small></div><strong>${Number(variant.users || 0).toLocaleString('ru-RU')} чел.</strong></header>
-      ${(variant.stages || []).map(stage => `<div class="experiment-stage"><b>${escapeHtml(stage.label)}</b><strong>${Number(stage.users || 0).toLocaleString('ru-RU')}</strong><small>${Number(stage.percent || 0).toLocaleString('ru-RU')}% от назначенных</small><span class="experiment-stage-track"><i style="width:${Math.min(100,Number(stage.percent || 0))}%"></i></span></div>`).join('')}
-      <div class="experiment-money-summary">
-        <div><span>Выбрано допобследований на сумму</span><strong>${escapeHtml(formatRublesFromKopecks(variant.selected_amount_kopecks))}</strong></div>
-        <div><span>Оплачено онлайн</span><strong>${escapeHtml(formatRublesFromKopecks(variant.online_paid_amount_kopecks))}</strong></div>
-      </div>
-    </section>`).join('');
-}
-
-async function loadExperiments() {
-  return withPanelLoading('#experimentsAdminView', async () => {
-    const period = $('#experimentPeriod').value || '30';
-    const data = await adminFetch(`/api/admin/experiments?period=${encodeURIComponent(period)}`);
-    renderExperimentReport(data);
-  }, 'Считаем показатели эксперимента…');
-}
-
-async function saveExperiment(event) {
-  event?.preventDefault();
-  showExperimentStatus('Сохраняем…');
-  try {
-    const result = await adminFetch('/api/admin/experiments/settings',undefined,{
-      method:'POST',body:JSON.stringify({
-        enabled:$('#experimentEnabled').checked,
-        name:$('#experimentName').value.trim(),
-        experiment_key:$('#experimentKey').value.trim(),
-        marketer_percent:Number($('#experimentPercent').value),
-        control_version:$('#experimentControlVersion').value.trim(),
-        marketer_version:$('#experimentMarketerVersion').value.trim(),
-        yandex_enabled:$('#experimentYandexEnabled').checked,
-        yandex_goal_prefix:$('#experimentYandexPrefix').value.trim(),
-      }),
-    });
-    fillExperimentSettings(result.settings || {});
-    loadedAdminViews.delete('experiments');
-    await loadExperiments();
-    loadedAdminViews.add('experiments');
-    showExperimentStatus('Настройки сохранены. Уже назначенные пользователи сохранят свой вариант.');
-  } catch (error) {
-    showExperimentStatus(error.message,true);
-  }
 }
 
 const personalityFields = [
@@ -2870,16 +2759,14 @@ async function testFunnelMonitor(analysis = 'all', button = null) {
 }
 
 function showAdminView(view) {
-  activeAdminView = ['favorites','retention','analytics','service_results','schedule_revenue','experiments','metric2','broadcasts','content_texts','personality','monitor','ikp','managers','examinations','costs'].includes(view) ? view : 'dashboard';
+  activeAdminView = ['favorites','retention','analytics','service_results','schedule_revenue','metric2','broadcasts','personality','monitor','ikp','managers','examinations','costs'].includes(view) ? view : 'dashboard';
   const favoritesVisible = activeAdminView === 'favorites';
   const retentionVisible = activeAdminView === 'retention';
   const analyticsVisible = activeAdminView === 'analytics';
   const serviceResultsVisible = activeAdminView === 'service_results';
   const scheduleRevenueVisible = activeAdminView === 'schedule_revenue';
-  const experimentsVisible = activeAdminView === 'experiments';
   const metric2Visible = activeAdminView === 'metric2';
   const broadcastsVisible = activeAdminView === 'broadcasts';
-  const contentTextsVisible = activeAdminView === 'content_texts';
   const personalityVisible = activeAdminView === 'personality';
   const monitorVisible = activeAdminView === 'monitor';
   const ikpVisible = activeAdminView === 'ikp';
@@ -2893,10 +2780,8 @@ function showAdminView(view) {
   $('#dashboard').classList.toggle('show-analytics', analyticsVisible);
   $('#dashboard').classList.toggle('show-service-results', serviceResultsVisible);
   $('#dashboard').classList.toggle('show-schedule-revenue', scheduleRevenueVisible);
-  $('#dashboard').classList.toggle('show-experiments', experimentsVisible);
   $('#dashboard').classList.toggle('show-metric2', metric2Visible);
   $('#dashboard').classList.toggle('show-broadcasts', broadcastsVisible);
-  $('#dashboard').classList.toggle('show-content-texts', contentTextsVisible);
   $('#dashboard').classList.toggle('show-personality', personalityVisible);
   $('#dashboard').classList.toggle('show-monitor', monitorVisible);
   $('#dashboard').classList.toggle('show-ikp', ikpVisible);
@@ -2906,10 +2791,9 @@ function showAdminView(view) {
   $('#analyticsAdminView').classList.toggle('hidden', !analyticsVisible);
   $('#serviceResultsAdminView').classList.toggle('hidden', !serviceResultsVisible);
   $('#scheduleRevenueAdminView').classList.toggle('hidden', !scheduleRevenueVisible);
-  $('#experimentsAdminView').classList.toggle('hidden', !experimentsVisible);
   $('#metric2AdminView').classList.toggle('hidden', !metric2Visible);
   $('#broadcastsAdminView').classList.toggle('hidden', !broadcastsVisible);
-  $('#contentTextsAdminView').classList.toggle('hidden', !contentTextsVisible);
+  $('#contentTextsAdminView').classList.add('hidden');
   $('#personalityAdminView').classList.toggle('hidden', !personalityVisible);
   $('#monitorAdminView').classList.toggle('hidden', !monitorVisible);
   $('#ikpAdminView').classList.toggle('hidden', !ikpVisible);
@@ -2922,10 +2806,8 @@ function showAdminView(view) {
   $('#analyticsTab').classList.toggle('active', analyticsVisible);
   $('#serviceResultsTab').classList.toggle('active', serviceResultsVisible);
   $('#scheduleRevenueTab').classList.toggle('active', scheduleRevenueVisible);
-  $('#experimentsTab').classList.toggle('active', experimentsVisible);
   $('#metric2Tab').classList.toggle('active', metric2Visible);
   $('#broadcastsTab').classList.toggle('active', broadcastsVisible);
-  $('#contentTextsTab').classList.toggle('active', contentTextsVisible);
   $('#personalityTab').classList.toggle('active', personalityVisible);
   $('#monitorTab').classList.toggle('active', monitorVisible);
   $('#ikpTab').classList.toggle('active', ikpVisible);
@@ -2951,10 +2833,8 @@ async function loadAdminViewData(view = activeAdminView, {force = false} = {}) {
   else if (view === 'analytics') request = loadAnalytics();
   else if (view === 'service_results') request = loadServiceResults();
   else if (view === 'schedule_revenue') request = loadScheduleRevenueView();
-  else if (view === 'experiments') request = loadExperiments();
   else if (view === 'metric2') request = loadMetric2();
   else if (view === 'broadcasts') request = loadBroadcasts();
-  else if (view === 'content_texts') request = loadContentTexts();
   else if (view === 'personality') request = loadPersonality();
   else if (view === 'monitor') request = loadFunnelMonitor();
   else if (view === 'ikp') request = loadIkp();
@@ -3381,10 +3261,8 @@ $('#serviceResultsTab').addEventListener('click', () => showAdminView('service_r
 $('#scheduleRevenueTab').addEventListener('click', () => showAdminView('schedule_revenue'));
 $('#scheduleRevenueApply').addEventListener('click', () => loadScheduleRevenue().catch(showDashboardError));
 $('#salesDynamicsGranularity').addEventListener('change', () => loadSalesDynamics().catch(showDashboardError));
-$('#experimentsTab').addEventListener('click', () => showAdminView('experiments'));
 $('#metric2Tab').addEventListener('click', () => showAdminView('metric2'));
 $('#broadcastsTab').addEventListener('click', () => showAdminView('broadcasts'));
-$('#contentTextsTab').addEventListener('click', () => showAdminView('content_texts'));
 $('#personalityTab').addEventListener('click', () => showAdminView('personality'));
 $('#personalityYandexForm').addEventListener('submit', savePersonalityYandex);
 $('#personalityForm').addEventListener('submit', savePersonality);
@@ -3418,13 +3296,11 @@ $('#ikpTab').addEventListener('click', () => showAdminView('ikp'));
 $('#managersTab').addEventListener('click', () => showAdminView('managers'));
 $('#examinationsTab').addEventListener('click', () => showAdminView('examinations'));
 $('#costsTab').addEventListener('click', () => showAdminView('costs'));
-$('#experimentForm').addEventListener('submit', event => saveExperiment(event));
 $('#marketerExaminationTextsForm').addEventListener('submit', saveContentTexts);
 $('#marketerExaminationTextsForm').addEventListener('input', event => {
   if (event.target.matches('[data-text-key]')) renderContentTextPreview();
 });
 $('#contentTextPreviewRule').addEventListener('change', () => renderContentTextPreview());
-$('#experimentPeriod').addEventListener('change', () => loadExperiments().catch(showDashboardError));
 $('#monitorForm').addEventListener('submit', event => saveFunnelMonitor(event).catch(() => {}));
 $('#monitorPreviewButton').addEventListener('click', () => previewFunnelMonitor().catch(error => showMonitorStatus(error.message,true)));
 document.querySelectorAll('[data-monitor-analysis]').forEach(button => button.addEventListener('click', () => {
@@ -3452,22 +3328,6 @@ $('#metric2ResultFlow').addEventListener('click', () => {
 });
 $('#metric2MasterclassFlow').addEventListener('click', () => {
   if (metric2ActiveFlow !== 'masterclass') loadMetric2('masterclass').catch(showDashboardError);
-});
-$('#metric2ExperimentFlow').addEventListener('click', () => {
-  if (metric2ActiveFlow !== 'marketer_b') loadMetric2('marketer_b').catch(showDashboardError);
-});
-$('#metric2MarketerCFlow').addEventListener('click', () => {
-  if (metric2ActiveFlow !== 'marketer_c') loadMetric2('marketer_c').catch(showDashboardError);
-});
-$('#metric2ExperimentLinkCopy').addEventListener('click', async () => {
-  const link = $('#metric2ExperimentLink').dataset.link || '';
-  const button = $('#metric2ExperimentLinkCopy');
-  try {
-    await navigator.clipboard.writeText(link);
-    const previousText = button.textContent;
-    button.textContent = 'Скопировано';
-    setTimeout(() => { button.textContent = previousText; }, 1500);
-  } catch {}
 });
 $('#metric2StandardTestLinkCopy').addEventListener('click', async () => {
   const link = $('#metric2StandardTestLink').dataset.link || '';

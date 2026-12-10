@@ -1175,124 +1175,39 @@ def admin_update_experiment_settings(payload: dict) -> dict:
 
 
 def current_experiment_assignment() -> dict:
-    """Return a stable server-side assignment for the current user.
+    """Return the retired experiment state without assigning a user.
 
-    New users are assigned in strict round-robin order (e.g. exactly every
-    4th user for marketer_percent=25), via an accumulator that carries the
-    remainder between assignments — not a random/hash sample.
+    The marketer B/C funnels are no longer public. Historical assignment rows
+    stay in the database for audit purposes, but no visitor is read from or
+    written to those cohorts anymore.
     """
     config = admin_experiment_settings()
-    if not config["enabled"]:
-        return {
-            "enabled": False, "key": config["experiment_key"],
-            "name": config["name"], "variant": "off", "version": "",
-            "marketer_percent": config["marketer_percent"],
-            "yandex_enabled": config["yandex_enabled"],
-            "yandex_goal_prefix": config["yandex_goal_prefix"],
-        }
-    chel_id = current_chel_id()
-    key = config["experiment_key"]
-    with _write_lock, connection() as conn:
-        row = conn.execute(
-            "SELECT variant,version,assigned_at FROM experiment_assignments "
-            "WHERE experiment_key=? AND chel_id=?",
-            (key, chel_id),
-        ).fetchone()
-        if row:
-            variant, version, assigned_at = row["variant"], row["version"], row["assigned_at"]
-        else:
-            counter_row = conn.execute(
-                "SELECT assignment_counter FROM experiment_settings WHERE id=1"
-            ).fetchone()
-            accumulator = int(counter_row["assignment_counter"] or 0) + config["marketer_percent"]
-            if accumulator >= 100:
-                variant = "marketer"
-                accumulator -= 100
-            else:
-                variant = "control"
-            conn.execute(
-                "UPDATE experiment_settings SET assignment_counter=? WHERE id=1",
-                (accumulator,),
-            )
-            version = (
-                config["marketer_version"] if variant == "marketer"
-                else config["control_version"]
-            )
-            assigned_at = utc_now()
-            conn.execute(
-                """INSERT INTO experiment_assignments
-                   (experiment_key,chel_id,variant,version,assigned_at)
-                   VALUES (?,?,?,?,?)""",
-                (key, chel_id, variant, version, assigned_at),
-            )
-            conn.commit()
-    result = {
-        "enabled": True, "key": key, "name": config["name"],
-        "variant": variant, "version": version,
-        "assigned_at": assigned_at,
-        "marketer_percent": config["marketer_percent"],
-        "yandex_enabled": config["yandex_enabled"],
-        "yandex_goal_prefix": config["yandex_goal_prefix"],
+    return {
+        "enabled": False,
+        "key": config["experiment_key"],
+        "name": config["name"],
+        "variant": "off",
+        "version": "",
+        "marketer_percent": 0,
+        "yandex_enabled": False,
+        "yandex_goal_prefix": "",
+        "retired": True,
     }
-    if variant == "marketer":
-        result.update(current_marketer_variant_assignment(key))
-    return result
 
 
 def current_marketer_variant_assignment(experiment_key: str) -> dict:
-    """Split the marketer cohort evenly and persist the B/C assignment."""
-    chel_id = current_chel_id()
-    with _write_lock, connection() as conn:
-        row = conn.execute(
-            "SELECT variant,assigned_at FROM marketer_variant_assignments "
-            "WHERE experiment_key=? AND chel_id=?",
-            (experiment_key, chel_id),
-        ).fetchone()
-        if row:
-            variant, assigned_at = row["variant"], row["assigned_at"]
-        else:
-            assigned_count = conn.execute(
-                "SELECT COUNT(*) FROM marketer_variant_assignments WHERE experiment_key=?",
-                (experiment_key,),
-            ).fetchone()[0]
-            variant = "b" if int(assigned_count or 0) % 2 == 0 else "c"
-            assigned_at = utc_now()
-            conn.execute(
-                """INSERT INTO marketer_variant_assignments
-                   (experiment_key,chel_id,variant,assigned_at) VALUES (?,?,?,?)""",
-                (experiment_key, chel_id, variant, assigned_at),
-            )
-            conn.commit()
+    """Return a neutral result for the retired nested B/C experiment."""
     return {
-        "marketer_variant": variant,
-        "marketer_variant_version": f"marketer_{variant}_v1",
-        "marketer_variant_assigned_at": assigned_at,
+        "marketer_variant": "",
+        "marketer_variant_version": "",
+        "marketer_variant_assigned_at": None,
+        "retired": True,
     }
 
 
 def experiment_preview_assignment(variant: str, marketer_variant: str = "") -> dict:
-    """Force a specific experiment variant for a demo/QA link.
-
-    Never touches experiment_assignments, so opening the link repeatedly
-    cannot skew the real A/B split or the admin report's cohort counts.
-    """
-    config = admin_experiment_settings()
-    variant = variant if variant in ("control", "marketer") else "control"
-    version = config["marketer_version"] if variant == "marketer" else config["control_version"]
-    result = {
-        "enabled": True, "key": config["experiment_key"], "name": config["name"],
-        "variant": variant, "version": version, "preview": True,
-        "marketer_percent": config["marketer_percent"],
-        "yandex_enabled": config["yandex_enabled"],
-        "yandex_goal_prefix": config["yandex_goal_prefix"],
-    }
-    if variant == "marketer":
-        nested = marketer_variant if marketer_variant in {"b", "c"} else "b"
-        result.update({
-            "marketer_variant": nested,
-            "marketer_variant_version": f"marketer_{nested}_v1",
-        })
-    return result
+    """Ignore retired preview links and keep the visitor on the main funnel."""
+    return current_experiment_assignment()
 
 
 def admin_experiment_report(period: str = "30") -> dict:

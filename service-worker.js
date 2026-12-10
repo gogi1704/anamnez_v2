@@ -1,5 +1,5 @@
-const CACHE_NAME = 'consilium-shell-v233';
-const ASSET_VERSION = '20261209-psychology-chat-open-v72';
+const CACHE_NAME = 'consilium-shell-v234';
+const ASSET_VERSION = '20261210-main-funnel-only-v73';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',

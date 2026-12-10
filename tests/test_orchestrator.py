@@ -397,7 +397,7 @@ class OrchestratorTests(unittest.TestCase):
 
         self.assertEqual(result["matched_rule_ids"], [10])
 
-    def test_marketer_nested_assignment_is_stable_and_even(self):
+    def test_marketer_nested_assignment_is_retired(self):
         experiment_key = "test_marketer_bc"
         chel_ids = [f"chel_marketer_bc_{index}" for index in range(4)]
         try:
@@ -407,7 +407,6 @@ class OrchestratorTests(unittest.TestCase):
                     (experiment_key,),
                 )
                 conn.commit()
-            variants = []
             for chel_id in chel_ids:
                 db.ensure_user(chel_id)
                 token = db._current_chel_id.set(chel_id)
@@ -416,9 +415,15 @@ class OrchestratorTests(unittest.TestCase):
                     second = db.current_marketer_variant_assignment(experiment_key)
                 finally:
                     db._current_chel_id.reset(token)
-                self.assertEqual(first["marketer_variant"], second["marketer_variant"])
-                variants.append(first["marketer_variant"])
-            self.assertEqual(variants, ["b", "c", "b", "c"])
+                self.assertEqual(first, second)
+                self.assertEqual(first["marketer_variant"], "")
+                self.assertTrue(first["retired"])
+            with db.connection() as conn:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM marketer_variant_assignments WHERE experiment_key=?",
+                    (experiment_key,),
+                ).fetchone()[0]
+            self.assertEqual(count, 0)
         finally:
             with db.connection() as conn:
                 conn.execute(
@@ -4939,14 +4944,14 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("controllerchange", script)
         self.assertIn("url.pathname.startsWith('/api/')", worker)
         self.assertIn("url.pathname.startsWith('/auth/')", worker)
-        self.assertIn("consilium-shell-v233", worker)
+        self.assertIn("consilium-shell-v234", worker)
         self.assertIn("fetch(request)", worker)
-        self.assertIn("/static/styles.css?v=20261209-psychology-chat-open-v72", index)
+        self.assertIn("/static/styles.css?v=20261210-main-funnel-only-v73", index)
         self.assertIn("/static/rich-text.2bf1f5fab764.css", index)
         self.assertTrue((project_root / "static" / "styles.07ffaefb4795.css").is_file())
         self.assertTrue((project_root / "static" / "rich-text.2bf1f5fab764.css").is_file())
-        self.assertIn("/static/app.js?v=20261209-psychology-chat-open-v72", index)
-        self.assertIn("/static/metrika.js?v=20261209-psychology-chat-open-v72", index)
+        self.assertIn("/static/app.js?v=20261210-main-funnel-only-v73", index)
+        self.assertIn("/static/metrika.js?v=20261210-main-funnel-only-v73", index)
         self.assertIn("function safeUrl(value)", script)
         self.assertIn("error.code === 'http_404'", script)
         self.assertIn("fallback && fallback.id !== id", script)
@@ -5042,7 +5047,7 @@ class OrchestratorTests(unittest.TestCase):
         main = (project_root / "backend" / "main.py").read_text(encoding="utf-8")
         config = (project_root / "backend" / "config.py").read_text(encoding="utf-8")
 
-        self.assertIn('src="/static/metrika.js?v=20261209-psychology-chat-open-v72"', index)
+        self.assertIn('src="/static/metrika.js?v=20261210-main-funnel-only-v73"', index)
         self.assertIn('YANDEX_METRIKA_COUNTER_ID', config)
         self.assertIn('path == "/api/public-config"', main)
         self.assertIn('"metrika.js"', main)
@@ -5099,9 +5104,9 @@ class OrchestratorTests(unittest.TestCase):
         ):
             self.assertIn(f"'{goal}'", metrika)
 
-        self.assertIn("yandex_metrika_marketer_counter_active", main)
         self.assertIn("function hasDedicatedMarketerMetrika()", app)
-        self.assertIn("yandex_metrika_marketer_counter_active === true", app)
+        self.assertIn("function isMarketerFunnel()", app)
+        self.assertIn("return false;", app)
         self.assertIn("if (!hasDedicatedMarketerMetrika()", app)
         self.assertIn("screen === previousScreen", app)
         self.assertIn("onboardingQuestions.findIndex", app)

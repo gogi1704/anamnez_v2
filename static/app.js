@@ -223,29 +223,19 @@ function writeAnalyticsQueue(queue) {
 }
 
 function experimentAnalyticsProperties() {
-  const experiment = state.publicConfig?.experiment;
-  if (!experiment?.enabled || !['control','marketer'].includes(experiment.variant)) return {};
-  return {
-    experiment_key:String(experiment.key || ''),
-    experiment_variant:String(experiment.variant || ''),
-    funnel_version:String(experiment.version || ''),
-    marketer_variant:String(experiment.marketer_variant || ''),
-  };
+  return {};
 }
 
 function isMarketerFunnel() {
-  return state.publicConfig?.experiment?.enabled
-    && state.publicConfig.experiment.variant === 'marketer';
+  return false;
 }
 
 function isMarketerVariantC() {
-  return isMarketerFunnel()
-    && state.publicConfig?.experiment?.marketer_variant === 'c';
+  return false;
 }
 
 function hasDedicatedMarketerMetrika() {
-  return isMarketerFunnel()
-    && state.publicConfig?.yandex_metrika_marketer_counter_active === true;
+  return false;
 }
 
 const MARKETER_SCREEN_GOALS = Object.freeze({
@@ -401,7 +391,6 @@ function trackOnboardingAction(action, screen = currentOnboardingAnalyticsScreen
 
 function trackMetrikaGoal(eventName, properties = {}) {
   const fixedGoals = {
-    experiment_assigned:'experiment_assigned',
     welcome_continued:'welcome_continue', appearance_completed:'font_size_selected',
     questionnaire_started:'questionnaire_started', questionnaire_completed:'questionnaire_completed',
     examinations_offer_viewed:'exam_offer_viewed', examinations_opened:'exam_options_opened',
@@ -2774,7 +2763,6 @@ function offerMetrikaDetails(extra = {}) {
   const complaints = notes && !['нет','нет жалоб','жалоб нет','не беспокоит','ничего'].includes(notes) ? 'yes' : 'no';
   return {
     variant:String(state.publicConfig?.experiment?.variant || ''),
-    marketer_variant:String(state.publicConfig?.experiment?.marketer_variant || ''),
     sex:String(profile.sex || ''),
     age_group:ageGroup,
     pressure:String(profile.blood_pressure || ''),
@@ -9064,25 +9052,12 @@ async function init() {
   trackEvent('app_opened', {app_mode:isInstalledApp() ? 'standalone' : 'browser'});
   try {
     const previewParams = new URLSearchParams(location.search);
-    const previewFunnel = previewParams.get('preview_funnel');
     const publicConfigUrl = new URL('/api/public-config',location.origin);
-    if (['marketer','control'].includes(previewFunnel)) {
-      publicConfigUrl.searchParams.set('preview_funnel',previewFunnel);
-      const previewMarketerVariant = previewParams.get('preview_marketer_variant');
-      if (['b','c'].includes(previewMarketerVariant)) {
-        publicConfigUrl.searchParams.set('preview_marketer_variant',previewMarketerVariant);
-      }
-    }
     const publicConfigPath = `${publicConfigUrl.pathname}${publicConfigUrl.search}`;
     state.publicConfig = await api(publicConfigPath);
-    const experiment = state.publicConfig?.experiment;
-    document.documentElement.dataset.experimentVariant = experiment?.enabled
-      ? String(experiment.variant || 'control') : 'off';
-    document.documentElement.dataset.marketerVariant = String(experiment?.marketer_variant || '');
-    document.body.classList.toggle('experiment-marketer',isMarketerFunnel());
-    if (experiment?.enabled) {
-      trackEvent('experiment_assigned', {screen:'entry'});
-    }
+    document.documentElement.dataset.experimentVariant = 'off';
+    document.documentElement.dataset.marketerVariant = '';
+    document.body.classList.remove('experiment-marketer');
     const identity = await api('/api/me');
     state.identity = identity;
     // The direction chooser is the common parent of every public branch.
@@ -9104,7 +9079,6 @@ async function init() {
     const masterclassEntryRequested = isMasterclassEntryUrl();
     const ikpEntryRequested = isIkpEntryUrl();
     const pendingResultFlow = readResultFlow();
-    const funnelPreviewRequested = ['marketer','control'].includes(previewFunnel);
     const feedPreviewRequested = previewParams.get('preview_feed') === '1';
     const splitterMedicalExamEntry = isMedicalExamSplitterEntry();
     if (messengerLoginCompleted) {
@@ -9118,13 +9092,6 @@ async function init() {
     }
     if (masterclassEntryRequested && !messengerLoginRequired) {
       await enterMasterclassFlow();
-      return;
-    }
-    // The QA links from the dashboard must open the selected medical funnel
-    // directly.  They are preview-only and must not be routed through the
-    // generic "why are you here" chooser used for an unattributed real visit.
-    if (funnelPreviewRequested && !messengerLoginRequired) {
-      await startApplication();
       return;
     }
     if (feedPreviewRequested && !messengerLoginRequired) {

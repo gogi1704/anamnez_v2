@@ -173,7 +173,7 @@ def _marketer_variant_business_metrics(chel_ids: set[str]) -> dict:
             main_conn.close()
 
 ALLOWED_EVENTS = {
-    "landing_viewed", "experiment_assigned", "welcome_viewed", "welcome_continued", "auth_gate_viewed",
+    "landing_viewed", "welcome_viewed", "welcome_continued", "auth_gate_viewed",
     "entry_route_viewed", "entry_route_selected", "psychology_entry_completed",
     "psychology_entry_questionnaire_viewed", "psychology_entry_questionnaire_completed",
     "masterclass_psychology_chat_opened",
@@ -235,7 +235,6 @@ ALLOWED_PROPERTIES = {
     "app_mode", "page_version", "connection_type", "conversation_count",
     "document_count", "cached", "reason", "font_size", "stage", "action",
     "selection_id", "exam_name", "context", "linked_count",
-    "experiment_key", "experiment_variant", "funnel_version", "marketer_variant",
     "reoffer_id", "duration_bucket", "active_seconds", "examination_date", "provider_count",
     "audience_group",
     "question_count", "recommended_count",
@@ -2585,7 +2584,7 @@ def _metric2_report_uncached(
     false incomplete edge ``C -> D``.
     """
     flow = str(flow or "standard").strip().lower()
-    if flow not in {"standard", "result", "experiment", "marketer_b", "marketer_c", "reoffer", "masterclass"}:
+    if flow not in {"standard", "result", "reoffer", "masterclass"}:
         raise ValueError("Неизвестная ветка Метрики 2.0")
     screen_flow = flow if flow in {"result", "reoffer", "masterclass"} else "standard"
     expected_context = (
@@ -2596,25 +2595,7 @@ def _metric2_report_uncached(
     )
     where, params = _filters(period, device, method, source, date_from, date_to)
     masterclass_ids = sorted(_masterclass_cohort_chel_ids())
-    if flow in {"experiment", "marketer_b", "marketer_c"}:
-        cohort_ids = sorted(
-            _marketer_variant_cohort_chel_ids(flow[-1])
-            if flow in {"marketer_b", "marketer_c"}
-            else _experiment_cohort_chel_ids("marketer")
-        )
-        if cohort_ids:
-            where += " AND e.chel_id IN (" + ",".join("?" for _ in cohort_ids) + ")"
-            params.extend(cohort_ids)
-        else:
-            where += " AND 0"
-        if masterclass_ids:
-            where += " AND e.chel_id NOT IN (" + ",".join("?" for _ in masterclass_ids) + ")"
-            params.extend(masterclass_ids)
-    elif flow == "standard":
-        cohort_ids = sorted(_experiment_cohort_chel_ids("marketer"))
-        if cohort_ids:
-            where += " AND e.chel_id NOT IN (" + ",".join("?" for _ in cohort_ids) + ")"
-            params.extend(cohort_ids)
+    if flow == "standard":
         if masterclass_ids:
             where += " AND e.chel_id NOT IN (" + ",".join("?" for _ in masterclass_ids) + ")"
             params.extend(masterclass_ids)
@@ -3267,18 +3248,11 @@ def _metric2_report_uncached(
             row["chel_id"] for row in psychology_reset_rows if row["chel_id"]
         }),
     }
-    marketer_business = (
-        _marketer_variant_business_metrics(set(start_cohort))
-        if flow in {"marketer_b", "marketer_c"} else None
-    )
     return {
         "generated_at": _now(), "period": period, "date_from": date_from, "date_to": date_to,
         "flow": flow,
         "flow_label": (
             "Получение результатов" if flow == "result"
-            else "Ветка marketer B" if flow == "marketer_b"
-            else "Ветка marketer C" if flow == "marketer_c"
-            else "Новое предложение marketer" if flow == "experiment"
             else "Напоминание перед медосмотром" if flow == "reoffer"
             else "Мастер-классы" if flow == "masterclass"
             else "Обычный путь"
@@ -3289,7 +3263,6 @@ def _metric2_report_uncached(
             "reached_completion": len(completed_user_ids),
             "unique_transitions": sum(len(users) for users in edge_users.values()),
             "reoffer": reoffer_summary,
-            "marketer_business": marketer_business,
             "psychology_dialog_resets": psychology_resets,
         },
         "screens": result_screens,

@@ -287,15 +287,16 @@ class CheckupReofferTests(unittest.TestCase):
         self.assertIn("По вашим ответам", content)
         self.assertEqual(metadata["action_label"], "🩺 Выбрать чек-апы")
 
-    def test_marketer_variant_is_not_recorded_for_reoffer(self):
+    def test_legacy_marketer_settings_do_not_exclude_reoffer_tracking(self):
         settings_payload = db.admin_experiment_settings()
         settings_payload.update({"enabled": True, "marketer_percent": 100})
         db.admin_update_experiment_settings(settings_payload)
         result = db.save_checkup_reoffer_dwell("journey-12345678", 90)
-        self.assertEqual(result, {"status": "excluded", "reason": "marketer"})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["experiment_variant"], "off")
         with db.connection() as conn:
             count = conn.execute("SELECT COUNT(*) FROM checkup_reoffer_candidates").fetchone()[0]
-        self.assertEqual(count, 0)
+        self.assertEqual(count, 1)
 
     def test_metric2_reoffer_flow_starts_at_message(self):
         base = {"context": "reoffer", "source": "pre_exam_reminder"}
